@@ -1,0 +1,354 @@
+<title>MD NEXT勤怠 管理画面</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+1p:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a working mock-up shown to the person who will run it
+   IDEA the two real tools she will hold: her phone in LINE, and the Google Sheet on a desk
+   PICTURE a live phone with the admin tab menu, and a spreadsheet with sheet tabs at the bottom
+   COLOUR white ground, near-black ink, chat-app green for actions, warm red for warnings, amber for "late"
+   TYPE M PLUS 1p for everything (Japanese UI face), bold for heads
+   LAYOUT laptop: phone left, notification list right; phone: stack phone then list */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121417);--ink:light-dark(#16181c,#eceef1);--mute:light-dark(#5d6470,#a3a9b4);--line:light-dark(#d9dde3,#343941);--soft:light-dark(#f4f6f8,#1b1e23);--go:light-dark(#11994f,#3ccf7f);--warn:light-dark(#c62d1f,#ff7a6b);--late:light-dark(#b86a00,#f5b54a);--warnbg:light-dark(#fdecea,#3a1f1c);--latebg:light-dark(#fff4e0,#3a2c12);--okbg:light-dark(#e8f7ee,#16301f);--hd:light-dark(#f1f3f4,#22262c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 "M PLUS 1p","Hiragino Sans","Yu Gothic",sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(22px,3vw,40px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.1;letter-spacing:-.02em;margin:0 0 6px;font-weight:800}
+.lead{color:var(--mute);margin:0 0 18px}
+.views{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:22px}
+.views button{font:inherit;font-weight:700;padding:10px 18px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;min-height:44px}
+.views button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.line{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:start}
+.phone{background:#101214;border-radius:44px;padding:14px;max-width:380px;width:100%;box-shadow:0 1px 0 #0003}
+.scr{background:#8fa6c2;border-radius:32px;overflow:hidden;display:flex;flex-direction:column;height:720px}
+.bar{background:#1f2b36;color:#fff;text-align:center;padding:14px 10px 12px;font-weight:700;font-size:15px}
+.bar small{display:block;font-weight:400;opacity:.7;font-size:12px}
+.chat{flex:1;overflow-y:auto;padding:14px 12px;display:flex;flex-direction:column;gap:10px}
+.time{align-self:center;font-size:12px;color:#20303f;background:#ffffff8c;border-radius:999px;padding:1px 10px}
+.msg{background:#fff;color:#16181c;border-radius:18px;padding:10px 13px;font-size:14px;line-height:1.55;max-width:92%;white-space:pre-line}
+.msg.me{align-self:flex-end;background:#9ff0a1}
+.msg b{font-weight:700}
+.card{background:#fff;color:#16181c;border-radius:16px;overflow:hidden;font-size:14px;max-width:92%}
+.card .tx{padding:11px 13px;white-space:pre-line;line-height:1.55}
+.card .acts{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid #e3e6ea}
+.card .acts button{font:inherit;font-size:14px;font-weight:700;padding:11px 6px;border:0;background:#fff;color:#1b5fd1;cursor:pointer;min-height:44px}
+.card .acts button+button{border-left:1px solid #e3e6ea;color:#c62d1f}
+.card .done{padding:10px 13px;border-top:1px solid #e3e6ea;font-weight:700;color:#11994f}
+.menu{background:#fff}
+.tabs{display:grid;grid-template-columns:1fr 1fr}
+.tabs button{font:inherit;font-weight:700;font-size:14px;padding:11px 4px;border:0;background:#cfd6de;color:#5a6470;cursor:pointer;border-bottom:4px solid transparent}
+.tabs button[aria-pressed=true]{background:#fff;color:#16181c;border-bottom-color:#1fae5b}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:6px}
+.grid button{font:inherit;font-weight:700;font-size:13px;color:#fff;border:0;border-radius:12px;min-height:74px;padding:6px;cursor:pointer;line-height:1.3}
+.side h2,.sheetwrap h2{font-size:22px;margin:0 0 4px;line-height:1.25}
+.side p{margin:0 0 14px;color:var(--mute)}
+.list{display:grid;gap:10px}
+.item{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;text-align:left;font:inherit;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:13px 16px;cursor:pointer}
+.item[aria-pressed=true]{border-color:var(--go);box-shadow:inset 0 0 0 1px var(--go)}
+.item .t{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.item .w{font-weight:700}
+.item .d{grid-column:2;color:var(--mute);font-size:14px}
+.note{margin-top:18px;font-size:14px;color:var(--mute);border-top:1px solid var(--line);padding-top:12px}
+.sheet{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg)}
+.shtop{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--soft);flex-wrap:wrap}
+.shtop .doc{font-weight:800}
+.shtop .hint{color:var(--mute);font-size:14px}
+.body{padding:16px;min-height:420px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border:1px solid var(--line);padding:7px 9px;text-align:left;vertical-align:middle}
+th{background:var(--hd);font-weight:700;white-space:nowrap}
+td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.off td{background:var(--soft);color:var(--mute)}
+tr.warn td{background:var(--warnbg)}
+tr.edited td:first-child{box-shadow:inset 4px 0 0 var(--go)}
+.tag{display:inline-block;font-size:12.5px;font-weight:700;border-radius:6px;padding:1px 7px;white-space:nowrap}
+.tag.w{background:var(--warnbg);color:var(--warn)}
+.tag.l{background:var(--latebg);color:var(--late)}
+.tag.o{background:var(--okbg);color:var(--go)}
+input[data-p]{font:inherit;font-size:16px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);width:4.6em;font-variant-numeric:tabular-nums}
+.chk{width:22px;height:22px;accent-color:var(--go);cursor:pointer}
+.stabs{display:flex;gap:2px;overflow-x:auto;background:var(--hd);border-top:1px solid var(--line);padding:0 8px}
+.stabs button{font:inherit;font-size:14px;padding:9px 14px;border:0;background:transparent;color:var(--mute);cursor:pointer;white-space:nowrap;border-top:3px solid transparent}
+.stabs button[aria-pressed=true]{background:var(--bg);color:var(--go);font-weight:700;border-top-color:var(--go)}
+.sumline{display:flex;flex-wrap:wrap;gap:8px 18px;margin:0 0 12px;font-size:15px}
+.sumline b{font-variant-numeric:tabular-nums}
+.log{margin-top:14px;font-size:14px;color:var(--mute)}
+.toggle{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--mute);margin-left:auto}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:999px;font-size:14px;max-width:90vw}
+.liff{flex:1;display:flex;flex-direction:column;background:#eef1f4;color:#16181c;min-height:0}
+.lhd{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;background:#fff;border-bottom:1px solid #e3e6ea;font-weight:700;font-size:15px}
+.lhd button{font:inherit;font-size:13px;border:0;background:#eef0f3;color:#16181c;border-radius:999px;padding:6px 12px;cursor:pointer}
+.lbd{flex:1;overflow-y:auto;padding:10px}
+.lbd>p{font-size:12.5px;color:#5a6470;margin:4px 2px 10px;line-height:1.5}
+.li{background:#fff;border-radius:12px;padding:10px 12px;margin-bottom:8px;font-size:14px;line-height:1.5}
+.li .h{font-weight:700}
+.li.off{opacity:.55}
+.li .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.li input,.li select{font:inherit;font-size:16px;padding:5px 8px;border:1px solid #cfd5dc;border-radius:8px;background:#fff;color:#16181c}
+.lb{font:inherit;font-size:13.5px;font-weight:700;border:0;border-radius:8px;padding:8px 11px;cursor:pointer;background:#1fae5b;color:#fff;min-height:38px}
+.lb.g{background:#eef0f3;color:#16181c}
+.lb.r{background:#c62d1f}
+label.f{display:grid;gap:3px;margin-bottom:10px;font-size:13px;color:#5a6470}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:8px 10px;background:#fff;border-bottom:1px solid #e3e6ea}
+.seg button{font:inherit;font-size:13.5px;font-weight:700;border:0;border-radius:8px;padding:8px;background:#eef0f3;color:#5a6470;cursor:pointer}
+.seg button[aria-pressed=true]{background:#16181c;color:#fff}
+.qr{width:132px;height:132px;display:grid;grid-template-columns:repeat(21,1fr);margin:10px auto;border:6px solid #fff;outline:1px solid #e3e6ea}
+.qr i.b{background:#111}
+@media(max-width:820px){.line{grid-template-columns:minmax(0,1fr)}.phone{margin:0 auto}}
+@media(max-width:600px){.scr{height:640px}table{font-size:13px}th,td{padding:6px 5px}.body{padding:10px}}
+</style>
+
+<div class="band"><div class="wrap">
+  <h1>管理画面の見本</h1>
+  <p class="lead">あなたともう一人の管理者が使う画面です。ボタンを押すと動きます。名前や時刻はサンプルです。</p>
+  <div class="views" role="group" aria-label="表示の切り替え">
+    <button id="vLine" aria-pressed="true">📱 LINE（スマホ）</button>
+    <button id="vSheet" aria-pressed="false">📊 スプレッドシート</button>
+  </div>
+
+  <section id="lineView" class="line">
+    <div class="phone"><div class="scr">
+      <div class="bar">MD NEXT勤怠<small>12月4日（金）</small></div>
+      <div class="chat" id="chat"></div>
+      <div class="liff" id="liff" hidden></div>
+      <div class="menu" id="menu">
+        <div class="tabs" role="group">
+          <button id="tMe" aria-pressed="false">自分の勤怠</button>
+          <button id="tAdm" aria-pressed="true">管理者</button>
+        </div>
+        <div class="grid" id="grid"></div>
+      </div>
+    </div></div>
+
+    <div class="side">
+      <h2>あなたに届くお知らせ</h2>
+      <p>押すと、スマホにどう届くかが表示されます。</p>
+      <div class="list" id="list"></div>
+      <div class="note">もう一人の管理者には、お知らせは届きません。必要なときに「管理者」タブの「今日の状況」「承認待ち」で見ます。<br>営業の休み申請だけは部長に届き、部長には承認ボタンだけが届きます。</div>
+    </div>
+  </section>
+
+  <section id="sheetView" class="sheetwrap" hidden>
+    <div class="sheet">
+      <div class="shtop"><span class="doc">MD NEXT勤怠（スプレッドシート）</span><span class="hint" id="hint"></span></div>
+      <div class="body" id="sbody"></div>
+      <div class="stabs" id="stabs" role="group" aria-label="シート"></div>
+    </div>
+  </section>
+</div></div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const toMin=t=>{if(!t)return null;const[h,m]=t.split(':').map(Number);return h*60+m};
+const fmt=m=>Math.floor(m/60)+':'+String(m%60).padStart(2,'0');
+let toastT;
+const toast=t=>{const el=$('#toast');el.textContent=t;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>el.hidden=true,2600)};
+
+/* ---------- LINE ---------- */
+const approvals=[
+ {id:1,kind:'休み申請（管理部）',who:'小林 舞',body:'12/18（金）有給（1日）\n理由：私用\n有給の残り 6日',st:''},
+ {id:2,kind:'打刻の申請',who:'田中 優子',body:'12/3（木）退勤 17:05\n理由：押し忘れ',st:''},
+ {id:3,kind:'残業申請（管理部）',who:'小林 舞',body:'12/4（金）17:00〜17:30\n内容：月末の請求書作成',st:''},
+ {id:4,kind:'休み申請（部長から）',who:'中村 誠 部長',body:'12/26（土）有給（1日）\n理由：私用\n⚠️ 直前の申請（理由あり）',st:''}];
+const scenes={
+ contact:()=>[['time','9:55'],['msg','<b>【9:55 営業 本日の連絡】</b>\n\n🕐 遅刻：佐藤 花子\n　　寝坊・10:05着予定\n\n🕐 遅延：伊藤 美咲\n　　電車・10:15着予定\n\n🚗 外回り：高橋 健\n　　〇〇様・現地案内\n　　吹田市・13:00戻り\n\n🏠 休み：鈴木 一郎\n　　体調不良・有給1日']],
+ attend:()=>[['time','10:01'],['msg','<b>【10:01 営業 出勤状況】</b>\n\n✅ 出勤済み\n　　中村 誠　9:51\n　　渡辺 翔　9:57\n\n🕐 遅刻：佐藤 花子\n　　寝坊・10:05着予定\n\n🕐 遅延：伊藤 美咲\n　　電車・10:15着予定\n\n🚗 外回り：高橋 健\n　　13:00戻り\n\n🏠 休み：鈴木 一郎\n　　体調不良\n\n⚠️ 来ていません：木村 大輔\n　　連絡なし']],
+ status:()=>[['me','今日の状況'],['msg','<b>👥 12/4（金）10:20 の状況</b>\n\n<b>■管理部（9:00始業）</b>\n✅ 出勤済み\n　　田中 優子　8:56\n　　小林 舞　8:58\n\n<b>■営業（10:00始業）</b>\n✅ 出勤済み\n　　中村 誠　9:51\n　　渡辺 翔　9:57\n\n🕐 遅刻：佐藤 花子\n　　10:03着・3分・連絡あり\n\n🕐 遅延：伊藤 美咲\n　　10:14着・連絡あり\n\n🚗 外回り：高橋 健\n　　13:00戻り\n\n🏠 休み：鈴木 一郎\n　　体調不良\n\n⚠️ まだ来ていない：木村 大輔\n　　連絡なし']],
+ approve:()=>[['me','承認待ち'],['msg','<b>📮 承認待ち '+approvals.filter(a=>!a.st).length+'件</b>'],...approvals.map(a=>['card',a])],
+ register:()=>[['me','メンバー登録'],['msg','<b>👤 メンバー登録</b>\n登録用のページが開きます。\n名前・部署・入社日・今の有給の残りを入れて登録すると、本人用の招待リンクが作られます。'],['msg','招待リンクを本人に送り、本人が開いて友だち追加すると、自動でつながります。']],
+ summary:()=>[['me','月の集計'],['msg','<b>📊 集計シートを作りました</b>\n対象：11/21〜12/20（作成時点まで）\nスプレッドシートの「月の集計」に入っています。'],['msg','⚠️ 確認が必要なものが 6件 あります。']],
+ help:()=>[['me','使い方'],['msg','<b>📖 管理者の使い方</b>\n・今日の状況：今いる人・来ていない人\n・承認待ち：申請をその場で承認\n・スプレッドシート：打刻の修正はここで\n・月の集計：21日〜20日の集計を作成']],
+ limit:()=>[['time','11:30'],['msg','<b>⚠️ 今月の通知が 182通 になりました</b>\n無料プランの上限は 200通 です。\n12/1に戻ります。必要ならライトプラン（月5,000円＋税）を検討してください。']],
+ request:()=>[['time','14:12'],['card',{id:9,kind:'休み申請（営業）→ 部長へ',who:'渡辺 翔',body:'12/22（火）有給（1日）\n理由：私用\n※この通知は部長に届きます',st:'',demo:1}]]};
+let scene='contact';
+const notes=[
+ ['contact','8:55・9:55','遅刻・外回り・休みの連絡まとめ','連絡がある日だけ届きます（管理部 8:55、営業 9:55）'],
+ ['attend','9:01・10:01','出勤済み・来ていない人','勤務日は毎日届きます（管理部 9:01、営業 10:01）'],
+ ['request','申請のたび','承認のお願い','管理部の休み・打刻・残業・部長の休み → あなた。営業の休み → 部長'],
+ ['limit','月に1回まで','通知の数の注意','その月の通知が180通を超えたら届きます']];
+function bubble([k,v]){
+ if(k==='time')return'<div class="time">'+v+'</div>';
+ if(k==='me')return'<div class="msg me">'+v+'</div>';
+ if(k==='msg')return'<div class="msg">'+v+'</div>';
+ const a=v,foot=a.st?'<div class="done">'+(a.st==='ok'?'✅ 承認しました':'↩︎ 別の日をお願いしました')+'</div>':'<div class="acts"><button data-ok="'+a.id+'">承認</button><button data-ng="'+a.id+'">'+(a.kind.includes('休み')?'別の日に':'承認しない')+'</button></div>';
+ return'<div class="card"><div class="tx"><b>【'+a.kind+'】</b>\n'+a.who+'\n'+a.body+'</div>'+foot+'</div>';
+}
+function drawChat(){const c=$('#chat');c.innerHTML=scenes[scene]().map(bubble).join('');c.scrollTop=0;
+ $('#list').querySelectorAll('.item').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===scene))}
+$('#list').innerHTML=notes.map(n=>'<button class="item" data-s="'+n[0]+'"><span class="t">'+n[1]+'</span><span class="w">'+n[2]+'</span><span class="d">'+n[3]+'</span></button>').join('');
+$('#list').addEventListener('click',e=>{const b=e.target.closest('.item');if(b){scene=b.dataset.s;drawChat()}});
+$('#chat').addEventListener('click',e=>{const ok=e.target.dataset.ok,ng=e.target.dataset.ng,id=Number(ok||ng);if(!id)return;
+ const a=approvals.find(x=>x.id===id)||(id===9?scenes.request()[1][1]:null);if(!a)return;
+ if(id===9){toast('この申請は部長のLINEに届き、部長が押します');return}
+ a.st=ok?'ok':'ng';toast(a.who+'さんに結果が届きます');drawChat()});
+const adminBtns=[['今日の状況','#b91c1c','status'],['承認待ち','#c2410c','approve'],['確認が必要','#a16207','confirm'],['メンバー管理','#1d4ed8','members'],['月の集計','#7c3aed','summary'],['スプレッド<br>シートを開く','#15803d','sheet']];
+const meBtns=[['出勤','#1f9d55'],['退勤','#2f6fdf'],['連絡','#d97706'],['休み申請','#9333ea'],['その他の申請','#0e7490'],['自分の記録','#4b5563']];
+let tab='adm';
+function drawGrid(){const g=$('#grid');const src=tab==='adm'?adminBtns:meBtns;
+ g.innerHTML=src.map((b,i)=>'<button style="background:'+b[1]+'" data-i="'+i+'">'+b[0]+'</button>').join('');
+ $('#tMe').setAttribute('aria-pressed',tab==='me');$('#tAdm').setAttribute('aria-pressed',tab==='adm')}
+$('#tMe').onclick=()=>{tab='me';drawGrid();toast('メンバーと同じ6つのボタン。自分の出勤や休みはここから')};
+$('#tAdm').onclick=()=>{tab='adm';drawGrid()};
+$('#grid').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ if(tab==='me'){toast('「'+meBtns[b.dataset.i][0]+'」はメンバーと同じ画面です（今回は省略）');return}
+ const s=adminBtns[b.dataset.i][2];if(s==='sheet'){show('sheet');return}if(s==='confirm'||s==='members'){openLiff(s);return}scene=s;drawChat()});
+
+/* ---------- Sheets ---------- */
+const OFF='定休日';
+const sato={name:'佐藤 花子',dept:'営業',start:600,rows:[
+ ['11/21','土','9:52','',''],['11/22','日','10:04','',''],['11/23','月','9:58','','外回り 〇〇様／現地案内／吹田市'],['11/24','火',OFF],['11/25','水',OFF],
+ ['11/26','木','','','休み（体調不良・有給1日）'],['11/27','金','10:12','','遅延（電車）'],['11/28','土','9:49','',''],['11/29','日','9:55','',''],['11/30','月','10:00','',''],
+ ['12/1','火',OFF],['12/2','水',OFF],['12/3','木','9:57','',''],['12/4','金','10:03','','遅刻連絡（寝坊）']]};
+const tanaka={name:'田中 優子',dept:'管理部',start:540,end:1020,rows:[
+ ['11/21','土','8:52','17:03',''],['11/22','日',OFF],['11/23','月','8:58','17:00',''],['11/24','火','9:06','17:00',''],['11/25','水',OFF],
+ ['11/26','木','8:50','17:45','','17:00-17:30'],['11/27','金','8:55','17:01',''],['11/28','土','12:58','17:00','午前半休（有給0.5）'],['11/29','日',OFF],
+ ['11/30','月','8:57','17:00',''],['12/1','火','8:59','17:42',''],['12/2','水',OFF],['12/3','木','8:54','',''],['12/4','金','8:56','','（勤務中）']]};
+const people=[sato,tanaka];
+const edits=[];
+function evalRow(p,r){
+ if(r[2]===OFF)return{off:1};
+ const inM=toMin(r[2]),contact=r[4]||'',half=contact.includes('午前半休');
+ const start=half?(p.dept==='管理部'?780:840):p.start;
+ let late=0,lateTag='';
+ if(inM!=null&&inM>start&&!contact.startsWith('外回り')){late=inM-start;
+  if(contact.includes('遅延'))lateTag='<span class="tag o">遅延・連絡あり</span>';
+  else lateTag='<span class="tag l">'+late+'分'+(contact.includes('遅刻連絡')?'・連絡あり':'')+'</span>'}
+ const flags=[];
+ if(late&&!contact)flags.push('連絡なし遅刻（'+r[2]+'・'+late+'分）');
+ let over='';
+ if(p.dept==='管理部'){const outM=toMin(r[3]);
+  if(inM!=null&&outM==null&&r[0]!=='12/4')flags.push('退勤なし');
+  if(outM!=null&&outM>p.end){const act=outM-p.end;over=act+'分';
+   if(r[5]){const[a,b]=r[5].split('-').map(toMin);if(act>b-a)flags.push('申請より長い残業（申請'+(b-a)+'分→実際'+act+'分）')}
+   else if(act>=30)flags.push('申請なしの残業（'+r[3]+'退勤）')}}
+ return{late,lateTag,flags,over};
+}
+const others=[
+ {key:'s1',d:'12/3（木）',n:'木村 大輔',t:'未出勤（連絡なし）'},
+ {key:'s2',d:'11/30（月）',n:'高橋 健',t:'戻りなし（13:00戻りの予定）'},
+ {key:'s3',d:'11/27（金）',n:'小林 舞',t:'申請より長い残業（申請30分→実際40分）'}];
+const checked=new Set();let showDone=false;
+function confirmItems(){const out=[];
+ people.forEach(p=>p.rows.forEach((r,ri)=>{const e=evalRow(p,r);(e.flags||[]).forEach(f=>out.push({key:p.name+r[0]+f.slice(0,4),d:r[0]+'（'+r[1]+'）',n:p.name,t:f,p:p.name,ri,c:f==='退勤なし'?3:f.startsWith('連絡なし遅刻')?2:null}))}));
+ return out.concat(others)}
+function vConfirm(){const items=confirmItems();const open=items.filter(i=>!checked.has(i.key));
+ const rows=(showDone?items:open).map(i=>'<tr'+(checked.has(i.key)?' class="off"':'')+'><td class="n">'+i.d+'</td><td>'+i.n+'</td><td><span class="tag w">⚠️</span> '+i.t+'</td><td style="text-align:center"><input type="checkbox" class="chk" data-k="'+i.key+'"'+(checked.has(i.key)?' checked':'')+' aria-label="確認済み"></td></tr>').join('');
+ return'<div class="sumline"><span>まだ見ていないもの <b>'+open.length+'件</b></span><label class="toggle"><input type="checkbox" id="showDone"'+(showDone?' checked':'')+'> 確認済みも表示</label></div><div class="scroll"><table><thead><tr><th>日付</th><th>名前</th><th>内容</th><th>確認</th></tr></thead><tbody>'+(rows||'<tr><td colspan="4">確認が必要なものはありません 🎉</td></tr>')+'</tbody></table></div><p class="log">☑ を入れると一覧から消えます（記録は残ります）。「退勤なし」などは、一人ずつのページで時刻を直すと自動で消えます。</p>'}
+function vPerson(p){let lateN=0,lateM=0,days=0;
+ const rows=p.rows.map((r,i)=>{const e=evalRow(p,r);if(e.off)return'<tr class="off"><td class="n">'+r[0]+'（'+r[1]+'）</td><td colspan="'+(p.dept==='管理部'?7:5)+'">定休日</td></tr>';
+  if(r[2])days++;if(e.late&&!(r[4]||'').includes('遅延')){lateN++;lateM+=e.late}
+  const ed=edits.some(x=>x.p===p.name&&x.d===r[0]);
+  const flag=e.flags.length?'<span class="tag w">⚠️ '+e.flags[0].replace(/（.*/,'')+'</span>':'';
+  const inp=(v,c)=>'<input type="text" inputmode="numeric" placeholder="--:--" value="'+(v||'')+'" data-p="'+p.name+'" data-r="'+i+'" data-c="'+c+'" aria-label="'+r[0]+(c===2?'出勤':'退勤')+'">';
+  return'<tr class="'+(e.flags.length?'warn':'')+(ed?' edited':'')+'"><td class="n">'+r[0]+'（'+r[1]+'）</td><td class="n">'+(r[4]&&r[4].startsWith('休み')?'―':inp(r[2],2))+'</td>'+(p.dept==='管理部'?'<td class="n">'+(r[2]?inp(r[3],3):'―')+'</td><td class="n">'+(r[5]||'')+'</td><td class="n">'+e.over+'</td>':'')+'<td>'+(r[4]||'')+'</td><td>'+e.lateTag+'</td><td>'+flag+'</td></tr>'}).join('');
+ const head=p.dept==='管理部'?'<th>日付</th><th>出勤</th><th>退勤</th><th>残業申請</th><th>残業</th><th>連絡</th><th>遅刻</th><th>印</th>':'<th>日付</th><th>出勤</th><th>連絡</th><th>遅刻</th><th>印</th>';
+ const leave=p.dept==='管理部'?'有給の残り <b>9.5日</b>（2日が 2027/4/30 に消える）':'有給の残り <b>8日</b>（3日が 2027/9/30 に消える）';
+ const myEd=edits.filter(x=>x.p===p.name);
+ return'<h2>'+p.name+'（'+p.dept+'）</h2><div class="sumline"><span>11/21〜12/20</span><span>出勤 <b>'+days+'日</b></span><span>遅刻 <b>'+lateN+'回（計'+lateM+'分）</b></span><span>'+leave+'</span></div><div class="scroll"><table><thead><tr>'+head+'</tr></thead><tbody>'+rows+'</tbody></table></div><p class="log">'+(p.dept==='営業'?'営業の退勤は、社労士さんに確認してから決めます。':'')+'時刻のマスを押すと書き換えられます。遅刻・残業・印は自動で計算し直します。</p>'+(myEd.length?'<p class="log"><b>変更の記録</b><br>'+myEd.map(x=>x.at+' あなた：'+x.d+' '+x.c+' '+(x.from||'空欄')+' → '+(x.to||'空欄')).join('<br>')+'</p>':'')}
+function vSummary(){const rows=[
+ ['佐藤 花子','営業','10','2回・7分','1','1','1','有給1','―','8'],['高橋 健','営業','11','0','0','0','4','―','―','12'],['伊藤 美咲','営業','10','0','0','3','0','―','―','5.5'],
+ ['鈴木 一郎','営業','9','1回・12分','1','0','1','有給1・欠勤1','―','3'],['木村 大輔','営業','9','3回・21分','2','0','0','欠勤1','―','10'],['渡辺 翔','営業','11','0','0','0','2','―','―','14'],
+ ['中村 誠（部長）','営業','11','0','0','0','3','―','―','20'],['田中 優子','管理部','10','1回・6分','1','0','0','午前半休','1:32','9.5'],['小林 舞','管理部','10','0','0','0','0','―','0:40','6']];
+ return'<h2>月の集計（11/21〜12/20・作成時点まで）</h2><div class="scroll"><table><thead><tr><th>名前</th><th>部署</th><th>出勤日数</th><th>遅刻</th><th>うち連絡なし</th><th>遅延</th><th>外回り</th><th>休み</th><th>残業</th><th>有給の残り</th></tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map((c,i)=>'<td class="'+(i>1?'n':'')+'">'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div><p class="log">残業は管理部だけです（実際の時間・1分単位）。</p>'}
+const simple={
+ '休日':[['名前','開始日','終了日'],['年末年始','2026/12/29','2027/1/4'],['GW','2027/5/1','2027/5/5'],['お盆','2027/8/13','2027/8/16']],
+ '設定':[['項目','値'],['会社の位置（緯度,経度）','（Googleマップから貼り付け）'],['範囲の半径','（管理者だけが設定）'],['お知らせの送り先','管理者（あなた）'],['締め日','20日'],['退勤押し忘れのお知らせ','終業の1時間後']]};
+const sheetTabs=[['confirm','⚠️ 確認が必要'],['sato','👤 佐藤 花子'],['tanaka','👤 田中 優子'],['sum','📊 月の集計'],['従業員','従業員'],['部署','部署'],['休日','休日'],['設定','設定']];
+const hints={confirm:'毎朝ここを見て、対応したら ☑',sato:'営業の例',tanaka:'管理部の例（退勤・残業あり）',sum:'給与計算のときに見る表'};
+let stab='confirm';
+function drawSheet(){let h;
+ if(stab==='confirm')h=vConfirm();else if(stab==='sato')h=vPerson(sato);else if(stab==='tanaka')h=vPerson(tanaka);else if(stab==='sum')h=vSummary();
+ else{const t=stab==='従業員'?empTable():stab==='部署'?deptTable():simple[stab];h='<h2>'+stab+'</h2><div class="scroll"><table><thead><tr>'+t[0].map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody>'+t.slice(1).map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div><p class="log">'+(stab==='部署'?'営業の「退勤の打刻」を「する」に変えると、営業の人のメニューに「退勤」ボタンがすぐ出ます。':'設定のシートは、あなたが書き換えると反映されます。')+'</p>'}
+ $('#sbody').innerHTML=h;$('#hint').textContent=hints[stab]||'';
+ $('#stabs').innerHTML=sheetTabs.map(t=>'<button data-t="'+t[0]+'" aria-pressed="'+(t[0]===stab)+'">'+t[1]+'</button>').join('')}
+$('#stabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b){stab=b.dataset.t;drawSheet()}});
+$('#sbody').addEventListener('change',e=>{const t=e.target;
+ if(t.id==='showDone'){showDone=t.checked;drawSheet();return}
+ if(t.dataset.k){t.checked?checked.add(t.dataset.k):checked.delete(t.dataset.k);drawSheet();return}
+ if(t.dataset.p){const p=people.find(x=>x.name===t.dataset.p),r=p.rows[t.dataset.r],c=Number(t.dataset.c);
+  if(!setTime(p,Number(t.dataset.r),c,t.value)){t.value=r[c]||'';return}
+  toast('書き換えました。遅刻・印を計算し直しました');drawSheet()}});
+function setTime(p,ri,c,raw){const r=p.rows[ri];
+ const m=String(raw).replace(/[^0-9]/g,'').match(/^(\d{1,2})(\d{2})$/);if(raw&&(!m||Number(m[1])>23||Number(m[2])>59)){toast('「17:05」のように入力してください');return false}
+ const v=m?Number(m[1])+':'+m[2]:'';const from=r[c];r[c]=v;
+ const now=new Date();edits.push({p:p.name,d:r[0],c:c===2?'出勤':'退勤',from,to:v,at:'12/4 '+now.getHours()+':'+String(now.getMinutes()).padStart(2,'0')});return true}
+
+/* ---------- LINEの中の管理者画面 ---------- */
+const members=[
+ {n:'あなた',d:'管理部',r:'管理者',j:'2019/4/1',l:'12',st:'利用中'},{n:'（もう一人の管理者）',d:'管理部',r:'管理者',j:'2020/7/1',l:'10',st:'利用中'},
+ {n:'中村 誠',d:'営業',r:'部長',j:'2018/10/1',l:'20',st:'利用中'},{n:'佐藤 花子',d:'営業',r:'一般',j:'2023/4/1',l:'8',st:'利用中'},
+ {n:'高橋 健',d:'営業',r:'一般',j:'2021/4/1',l:'12',st:'利用中'},{n:'伊藤 美咲',d:'営業',r:'一般',j:'2024/4/1',l:'5.5',st:'利用中'},
+ {n:'鈴木 一郎',d:'営業',r:'一般',j:'2020/10/1',l:'3',st:'利用中'},{n:'木村 大輔',d:'営業',r:'一般',j:'2022/1/10',l:'10',st:'利用中'},
+ {n:'渡辺 翔',d:'営業',r:'一般',j:'2019/7/1',l:'14',st:'利用中'},{n:'田中 優子',d:'管理部',r:'一般',j:'2022/5/1',l:'9.5',st:'利用中'},
+ {n:'小林 舞',d:'管理部',r:'一般',j:'2023/10/1',l:'6',st:'利用中',h:{f:'12/1',t:'12/31',s:'10:00',e:'17:00'}}];
+const hoursTxt=m=>m.h?esc(m.h.f)+'〜'+esc(m.h.t)+'　'+esc(m.h.s)+'〜'+esc(m.h.e):'';
+function empTable(){return[['名前','部署','権限','入社日','有給の残り','状態','個別の勤務時間']].concat(members.map(m=>[esc(m.n),m.d,m.r,esc(m.j),esc(m.l),m.st,hoursTxt(m)]))}
+let liff=null,mseg='list',invite=null,retireAsk=null,lastItems=[],editIdx=null;
+function openLiff(k){liff=k;mseg='list';invite=null;retireAsk=null;editIdx=null;drawLiff()}
+function drawLiff(){const L=$('#liff'),on=!!liff;L.hidden=!on;$('#chat').hidden=on;$('#menu').hidden=on;if(!on)return;
+ L.innerHTML='<div class="lhd"><span>'+(liff==='confirm'?'⚠️ 確認が必要':'👤 メンバー管理')+'</span><button data-close="1">✕ 閉じる</button></div>'+(liff==='confirm'?liffConfirm():liffMembers())}
+function liffConfirm(){lastItems=confirmItems().filter(i=>!checked.has(i.key));
+ const list=lastItems.map((i,x)=>'<div class="li"><div class="h">'+i.d+'　'+i.n+'</div><div>'+i.t+'</div><div class="row">'+(i.c!=null?'<span>'+(i.c===2?'出勤':'退勤')+'</span><input id="fx'+x+'" inputmode="numeric" placeholder="17:05" style="width:5.2em" aria-label="正しい時刻"><button class="lb" data-fx="'+x+'">直す</button>':'')+'<button class="lb g" data-cf="'+x+'">☑ 確認済み</button></div></div>').join('');
+ return'<div class="lbd"><p>まだ見ていないもの '+lastItems.length+'件。ここで直したりチェックしたりすると、スプレッドシートにも反映されます。</p>'+(list||'<div class="li">確認が必要なものはありません 🎉</div>')+'</div>'}
+function qr(seed){let s=seed,h='';for(let y=0;y<21;y++)for(let x=0;x<21;x++){const f=[[0,0],[14,0],[0,14]].some(([a,b])=>x>=a&&x<a+7&&y>=b&&y<b+7);let on;
+ if(f){const lx=x%14%7,ly=y%14%7,e=Math.max(Math.abs(lx-3),Math.abs(ly-3));on=e!==2}else{s=s*16807%2147483647;on=s%2===0}h+='<i class="'+(on?'b':'')+'"></i>'}return h}
+const depts=[{n:'営業',off:'火・水',s:'10:00',e:'18:00',dl:'9:50',ap:'部長',out:false,rem:false,ot:false},{n:'管理部',off:'水・日',s:'9:00',e:'17:00',dl:'8:50',ap:'あなた',out:true,rem:true,ot:true}];
+const yn=(v,a,b)=>v?a:b;
+function deptTable(){return[['部署','休みの曜日','始業','終業','連絡の期限','休み申請の承認','退勤の打刻','退勤押し忘れのお知らせ','残業申請']].concat(depts.map(d=>[d.n,d.off,d.s,d.e,d.dl,d.ap,yn(d.out,'する','<b style="color:#c2410c">しない</b>'),d.out?yn(d.rem,'する','しない'):'―',yn(d.ot,'あり','なし')]))}
+function liffDepts(){return'<div class="lbd"><p>部署ごとの設定です。変えるとすぐにメンバーのLINEに反映され、スプレッドシートの「部署」シートも変わります。</p>'+depts.map((d,i)=>'<div class="li"><div class="h">'+d.n+'</div><div style="font-size:12.5px;color:#5a6470">'+d.s+'〜'+d.e+'・休み '+d.off+'・連絡期限 '+d.dl+'</div>'+
+ '<div class="row" style="justify-content:space-between"><span>退勤の打刻</span><span><button class="lb '+(d.out?'':'g')+'" data-dset="'+i+'" data-k="out" data-v="1">する</button> <button class="lb '+(d.out?'g':'')+'" data-dset="'+i+'" data-k="out" data-v="0">しない</button></span></div>'+
+ (d.out?'<div class="row" style="justify-content:space-between"><span>退勤押し忘れのお知らせ</span><span><button class="lb '+(d.rem?'':'g')+'" data-dset="'+i+'" data-k="rem" data-v="1">する</button> <button class="lb '+(d.rem?'g':'')+'" data-dset="'+i+'" data-k="rem" data-v="0">しない</button></span></div>':'')+
+ '<div style="font-size:12.5px;color:#5a6470;margin-top:6px">メンバーのメニュー：'+(d.out?'6つのボタン（退勤あり）':'5つのボタン（退勤なし）')+'</div></div>').join('')+'</div>'}
+function liffMembers(){const seg='<div class="seg" style="grid-template-columns:1fr 1fr 1fr"><button data-seg="list" aria-pressed="'+(mseg==='list')+'">メンバー一覧</button><button data-seg="add" aria-pressed="'+(mseg==='add')+'">新しく登録</button><button data-seg="dept" aria-pressed="'+(mseg==='dept')+'">部署の設定</button></div>';
+ if(mseg==='dept')return seg+liffDepts();
+ if(mseg==='add'){if(invite)return seg+'<div class="lbd"><div class="li"><div class="h">✅ '+esc(invite.n)+'さんを登録しました</div><div>招待リンク</div><div style="word-break:break-all;color:#1b5fd1">https://liff.line.me/xxxx/invite?c='+invite.code+'</div><div class="qr" aria-label="招待用のQRコード">'+qr(invite.seed)+'</div><div>このリンクかQRコードを本人に送ってください。本人が開くと「MD NEXT勤怠」が友だち追加され、自動でつながります。</div><div class="row"><button class="lb g" data-again="1">続けて登録する</button></div></div><p>つながると、あなたに「'+esc(invite.n)+'さんの登録が完了しました」と届きます（1通）。</p></div>';
+  return seg+'<div class="lbd"><div class="li"><label class="f">名前<input id="mName" placeholder="山田 太郎"></label><label class="f">部署<select id="mDept"><option>営業</option><option>管理部</option></select></label><label class="f">入社日<input id="mJoin" inputmode="numeric" placeholder="2026/12/1"></label><label class="f">今の有給の残り（日）<input id="mLeave" inputmode="decimal" value="0"></label><button class="lb" data-add="1">登録して招待リンクを作る</button></div><p>入社日から、有給をもらう日・日数・消える日を自動で計算します。</p></div>'}
+ if(editIdx!=null){const m=members[editIdx],h=m.h||{},opt=(v,list)=>list.map(o=>'<option'+(o===v?' selected':'')+'>'+o+'</option>').join('');
+  return seg+'<div class="lbd"><div class="li"><div class="h">✏️ '+esc(m.n)+'さんを編集</div><br><label class="f">名前<input id="eName" value="'+esc(m.n)+'"></label><label class="f">部署<select id="eDept">'+opt(m.d,['営業','管理部'])+'</select></label><label class="f">権限<select id="eRole">'+opt(m.r,['一般','部長','管理者'])+'</select></label><label class="f">入社日<input id="eJoin" inputmode="numeric" value="'+esc(m.j)+'"></label><label class="f">有給の残り（日）<input id="eLeave" inputmode="decimal" value="'+esc(m.l)+'"></label></div>'+
+  '<div class="li"><div class="h">🕘 勤務時間を変える（期間つき）</div><div style="font-size:12.5px;color:#5a6470">あなただけが設定できます。理由は書きません。空欄なら部署の勤務時間（'+(m.d==='営業'?'10:00〜18:00':'9:00〜17:00')+'）です。</div><div class="row">期間<input id="hF" style="width:4.6em" placeholder="12/1" value="'+esc(h.f||'')+'">〜<input id="hT" style="width:4.6em" placeholder="12/31" value="'+esc(h.t||'')+'"></div><div class="row">時間<input id="hS" style="width:4.6em" placeholder="11:00" value="'+esc(h.s||'')+'">〜<input id="hE" style="width:4.6em" placeholder="17:00" value="'+esc(h.e||'')+'"></div>'+(m.h?'<div class="row"><button class="lb g" data-hclear="1">勤務時間を元に戻す</button></div>':'')+'</div>'+
+  '<div class="row" style="margin:0 2px"><button class="lb" data-save="1">保存する</button><button class="lb g" data-ecancel="1">やめる</button></div><p>保存すると、スプレッドシートの「従業員」シートにも反映されます。</p></div>'}
+ const list=members.map((m,i)=>{const ret=m.st.startsWith('退職'),inv=m.st==='招待中';let btn='';
+  if(retireAsk===i)btn='<div style="width:100%">'+esc(m.n)+'さんを退職にしますか？LINEで使えなくなります。</div><button class="lb r" data-ret2="'+i+'">退職にする</button><button class="lb g" data-cancel="1">やめる</button>';
+  else if(ret)btn='<button class="lb g" data-undo="'+i+'">元に戻す</button>';
+  else if(inv)btn='<button class="lb g" data-del="'+i+'">登録を取り消す</button>';
+  else btn='<button class="lb" data-edit="'+i+'">編集</button>'+(m.r!=='管理者'?'<button class="lb g" data-ret="'+i+'">退職にする</button>':'');
+  return'<div class="li'+(ret?' off':'')+'"><div class="h">'+esc(m.n)+'</div><div>'+m.d+'・'+m.r+'・入社 '+esc(m.j)+'・有給 '+esc(m.l)+'日</div><div>状態：'+m.st+'</div>'+(m.h?'<div>🕘 個別の勤務時間：'+hoursTxt(m)+'</div>':'')+(btn?'<div class="row">'+btn+'</div>':'')+'</div>'}).join('');
+ return seg+'<div class="lbd"><p>退職にすると、その人はLINEで使えなくなります。勤怠の記録は法律で保存が必要なので、消さずに残します。まだつながっていない招待中の人は、登録ごと取り消せます。</p>'+list+'</div>'}
+$('#liff').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.close){liff=null;drawLiff();return}
+ if(d.cf!=null){checked.add(lastItems[d.cf].key);toast('確認済みにしました（スプレッドシートにも反映）')}
+ if(d.fx!=null){const i=lastItems[d.fx],p=people.find(x=>x.name===i.p);const v=$('#fx'+d.fx).value;if(!v){toast('正しい時刻を入れてください');return}if(!setTime(p,i.ri,i.c,v))return;toast(i.n+'さんの'+(i.c===2?'出勤':'退勤')+'を直しました（スプレッドシートにも反映）')}
+ if(d.seg){mseg=d.seg;invite=null;retireAsk=null;editIdx=null}
+ if(d.dset!=null){const dp=depts[d.dset];dp[d.k]=d.v==='1';if(d.k==='out'&&!dp.out)dp.rem=false;if(d.k==='out'&&dp.out&&dp.n==='営業')dp.rem=false;toast(dp.n+'の設定を変えました（メンバーのLINEとスプレッドシートに反映）')}
+ if(d.again)invite=null;
+ if(d.add){const n=$('#mName').value.trim();if(!n){toast('名前を入れてください');return}
+  const j=$('#mJoin').value.trim()||'2026/12/4',l=$('#mLeave').value.trim()||'0';members.push({n,d:$('#mDept').value,r:'一般',j,l,st:'招待中'});
+  invite={n,code:Math.random().toString(36).slice(2,8).toUpperCase(),seed:Math.floor(Math.random()*1e6)+1}}
+ if(d.edit!=null){editIdx=Number(d.edit);retireAsk=null}
+ if(d.ecancel)editIdx=null;
+ if(d.hclear){members[editIdx].h=null;toast('勤務時間を部署の時間に戻しました')}
+ if(d.save){const m=members[editIdx],n=$('#eName').value.trim();if(!n){toast('名前を入れてください');return}
+  const hv=['hF','hT','hS','hE'].map(k=>$('#'+k).value.trim()),any=hv.some(Boolean);
+  if(any&&(!hv.every(Boolean)||!/^\d{1,2}:\d{2}$/.test(hv[2])||!/^\d{1,2}:\d{2}$/.test(hv[3]))){toast('期間と時間を「12/1」「11:00」のように全部入れてください');return}
+  Object.assign(m,{n,d:$('#eDept').value,r:$('#eRole').value,j:$('#eJoin').value.trim(),l:$('#eLeave').value.trim()});m.h=any?{f:hv[0],t:hv[1],s:hv[2],e:hv[3]}:null;
+  editIdx=null;toast('保存しました（スプレッドシートにも反映）')}
+ if(d.ret!=null)retireAsk=Number(d.ret);
+ if(d.cancel)retireAsk=null;
+ if(d.ret2!=null){members[d.ret2].st='退職（12/4）';retireAsk=null;toast('退職にしました。記録は残ります')}
+ if(d.undo!=null){members[d.undo].st='利用中';toast('元に戻しました')}
+ if(d.del!=null){const n=members[d.del].n;members.splice(Number(d.del),1);toast(n+'さんの登録を取り消しました')}
+ drawLiff()});
+
+function show(v){const line=v==='line';$('#lineView').hidden=!line;$('#sheetView').hidden=line;
+ $('#vLine').setAttribute('aria-pressed',line);$('#vSheet').setAttribute('aria-pressed',!line);if(!line)drawSheet()}
+$('#vLine').onclick=()=>show('line');$('#vSheet').onclick=()=>show('sheet');
+drawGrid();drawChat();
+}
+</script>

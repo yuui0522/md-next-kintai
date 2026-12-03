@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5f8;font-family:"IPAPGothic","IPAGothic",sans-serif;color:#16181c;width:1120px;padding:36px 40px 40px}
+h1{font-size:34px;margin:0 0 6px;letter-spacing:-.01em}
+.sub{color:#556070;font-size:17px;margin:0 0 26px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:28px 30px}
+.step{display:flex;flex-direction:column;gap:10px}
+.cap{font-size:19px;font-weight:700}
+.cap small{display:block;font-size:14px;font-weight:400;color:#556070;margin-top:2px}
+.phone{background:#111;border-radius:36px;padding:10px;width:320px}
+.scr{border-radius:28px;overflow:hidden;height:560px;display:flex;flex-direction:column;background:#8fa6c2;position:relative}
+.bar{background:#1f2b36;color:#fff;text-align:center;font-weight:700;font-size:14px;padding:12px 0 10px}
+.chat{flex:1;padding:12px;display:flex;flex-direction:column;gap:9px}
+.msg{background:#fff;border-radius:16px;padding:9px 12px;font-size:13.5px;line-height:1.55;max-width:88%;white-space:pre-line}
+.msg.me{align-self:flex-end;background:#a6eea8}
+.time{align-self:center;font-size:11px;background:#ffffff99;border-radius:99px;padding:1px 9px;color:#22313f}
+.menu{background:#fff;display:grid;grid-template-columns:repeat(3,1fr);gap:5px;padding:5px}
+.menu div{border-radius:10px;color:#fff;font-weight:700;font-size:13px;height:62px;display:flex;align-items:center;justify-content:center;text-align:center;position:relative}
+.tap{outline:4px solid #ffd43b;outline-offset:2px}
+.tap::after{content:"👆";position:absolute;right:-6px;bottom:-14px;font-size:30px}
+.liffhd{background:#fff;display:flex;justify-content:space-between;align-items:center;padding:11px 14px;font-weight:700;font-size:14px;border-bottom:1px solid #e3e7ec}
+.liffhd span:last-child{color:#7a8594;font-weight:400}
+.liff{flex:1;background:#eef1f4;padding:14px;display:flex;flex-direction:column;gap:12px}
+.card{background:#fff;border-radius:14px;padding:14px}
+.state{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:700}
+.badge{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-size:20px;flex:none}
+.dist{font-size:14px;color:#3a4552;margin-top:6px}
+.dist b{font-size:20px;color:#16181c}
+.btn{border-radius:12px;padding:13px;text-align:center;font-weight:700;font-size:16px}
+.go{background:#1fae5b;color:#fff}
+.grey{background:#dfe4ea;color:#16181c}
+.amber{background:#f08c00;color:#fff}
+.note{font-size:12px;color:#5d6773;line-height:1.5}
+.now{font-size:13px;color:#3a4552;text-align:center}
+.now b{font-size:30px;color:#16181c;display:block;line-height:1.1}
+.dim{position:absolute;inset:0;background:#0008;display:flex;align-items:center;justify-content:center}
+.dlg{background:#f2f2f4;border-radius:16px;width:250px;text-align:center;overflow:hidden}
+.dlg p{margin:0;padding:16px 14px 12px;font-size:14px;line-height:1.5}
+.dlg p b{display:block;font-size:15px;margin-bottom:4px}
+.dlg div{border-top:1px solid #d0d3d8;padding:11px;color:#0a64d8;font-size:15px}
+.dlg .pick{background:#fff3bf;font-weight:700;outline:3px solid #ffd43b;outline-offset:-3px}
+ul{margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.6}
+.hr{border-top:1px dashed #c8ced6;margin:2px 0}
+</style></head><body>
+<h1>出勤画面（GPS打刻）の見本</h1>
+<p class="sub">メンバーのスマホでの見え方です。位置を確認するのは「出勤する」を押すときだけです。名前・時刻・距離はサンプルです。</p>
+<div class="grid">
+
+<div class="step"><div class="cap">① メニューの「出勤」を押す<small>LINEのトーク画面の下にいつも出ているボタン</small></div>
+<div class="phone"><div class="scr"><div class="bar">MD NEXT勤怠</div>
+<div class="chat"><div class="time">12/3（木）</div><div class="msg">🏠 退勤しました
+12/3（木）10:00 〜 18:02
+お疲れさまでした！</div><div class="time">12/4（金）</div></div>
+<div class="menu"><div class="tap" style="background:#1f9d55">出勤</div><div style="background:#2f6fdf">退勤</div><div style="background:#d97706">連絡</div><div style="background:#9333ea">休み申請</div><div style="background:#0e7490">その他の<br>申請</div><div style="background:#4b5563">自分の記録</div></div>
+</div></div></div>
+
+<div class="step"><div class="cap">② 最初の1回だけ：位置情報の許可<small>「アプリの使用中は許可」を選んでもらう</small></div>
+<div class="phone"><div class="scr"><div class="liffhd"><span>出勤</span><span>✕</span></div>
+<div class="liff"><div class="card"><div class="state">位置を確認しています…</div></div></div>
+<div class="dim"><div class="dlg"><p><b>"LINE"に位置情報の使用を許可しますか？</b>出勤のときに、会社にいるかを確認します</p><div>1度だけ許可</div><div class="pick">アプリの使用中は許可</div><div>許可しない</div></div></div>
+</div></div></div>
+
+<div class="step"><div class="cap">③ 会社にいるとき<small>会社にいれば打刻できる</small></div>
+<div class="phone"><div class="scr"><div class="liffhd"><span>出勤</span><span>✕</span></div>
+<div class="liff">
+<div class="card"><div class="state"><span class="badge" style="background:#1fae5b">✓</span>打刻できます</div>
+<div class="dist">会社から <b>40m</b></div>
+<svg viewBox="0 0 260 120" width="100%" style="margin-top:8px;border-radius:10px;background:#e9edf1"><g stroke="#fff" stroke-width="8"><line x1="0" y1="40" x2="260" y2="40"/><line x1="0" y1="95" x2="260" y2="95"/><line x1="70" y1="0" x2="70" y2="120"/><line x1="190" y1="0" x2="190" y2="120"/></g><circle cx="130" cy="62" r="52" fill="#1fae5b22" stroke="#1fae5b" stroke-width="2" stroke-dasharray="5 4"/><path d="M130 48c-7 0-12 5-12 12 0 9 12 20 12 20s12-11 12-20c0-7-5-12-12-12z" fill="#e8590c"/><circle cx="130" cy="60" r="4" fill="#fff"/><circle cx="152" cy="74" r="7" fill="#1c7ed6" stroke="#fff" stroke-width="3"/></svg>
+</div>
+<div class="now">今の時刻<b>9:58</b></div>
+<div class="btn go">出勤する</div>
+<div class="note">位置は、このボタンを押すときだけ確認します。</div>
+</div></div></div></div>
+
+<div class="step"><div class="cap">④ 出勤するとLINEに返事が届く<small>遅刻のときは分数と今月の回数も</small></div>
+<div class="phone"><div class="scr"><div class="bar">MD NEXT勤怠</div>
+<div class="chat"><div class="time">12/4（金）</div><div class="msg">✅ 出勤しました
+12/4（金）9:58
+今日もよろしくお願いします！</div><div class="time">12/5（土）</div><div class="msg">⚠️ 出勤しました
+12/5（土）10:04
+4分の遅刻です（今月2回目）</div><div class="time">12/6（日）</div><div class="msg">✅ 出勤しました
+12/6（日）10:12
+遅延（電車・連絡あり）のため遅刻にはなりません</div></div>
+</div></div></div>
+
+<div class="step"><div class="cap">⑤ 会社の外（駅など）にいるとき<small>打刻できない。会社に着いてから押す</small></div>
+<div class="phone"><div class="scr"><div class="liffhd"><span>出勤</span><span>✕</span></div>
+<div class="liff">
+<div class="card"><div class="state"><span class="badge" style="background:#e03131">✕</span>まだ打刻できません</div>
+<div class="dist">会社から <b>310m</b></div>
+<svg viewBox="0 0 260 120" width="100%" style="margin-top:8px;border-radius:10px;background:#e9edf1"><g stroke="#fff" stroke-width="8"><line x1="0" y1="40" x2="260" y2="40"/><line x1="0" y1="95" x2="260" y2="95"/><line x1="70" y1="0" x2="70" y2="120"/><line x1="190" y1="0" x2="190" y2="120"/></g><circle cx="110" cy="62" r="45" fill="#1fae5b22" stroke="#1fae5b" stroke-width="2" stroke-dasharray="5 4"/><path d="M110 48c-7 0-12 5-12 12 0 9 12 20 12 20s12-11 12-20c0-7-5-12-12-12z" fill="#e8590c"/><circle cx="110" cy="60" r="4" fill="#fff"/><circle cx="228" cy="100" r="7" fill="#1c7ed6" stroke="#fff" stroke-width="3"/></svg>
+<div class="dist" style="margin-top:8px">会社に着いてから押してください。</div></div>
+<div class="btn grey">もう一度確認</div>
+<div class="note">遅れそうなときは、メニューの「連絡」から9:50までに連絡してください。</div>
+</div></div></div></div>
+
+<div class="step"><div class="cap">⑥ 位置が取れないとき<small>押した時刻で上司に申請できる</small></div>
+<div class="phone"><div class="scr"><div class="liffhd"><span>出勤</span><span>✕</span></div>
+<div class="liff">
+<div class="card"><div class="state"><span class="badge" style="background:#f08c00">!</span>位置が取れませんでした</div>
+<ul><li>位置情報がオフになっていませんか？<br><span style="color:#0a64d8">設定の方法を見る（iPhone／Android）</span></li><li>電波のよい場所で、もう一度お試しください</li></ul></div>
+<div class="btn grey">もう一度確認</div>
+<div class="hr"></div>
+<div class="note">会社にいるのに取れない場合</div>
+<div class="btn amber">上司に打刻を申請する</div>
+<div class="note">今の時刻（9:57）で申請されます。上司が承認すると、その時刻で出勤が確定します。</div>
+</div></div></div></div>
+
+</div></body></html>

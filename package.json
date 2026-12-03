@@ -1,0 +1,7 @@
+{
+  "name": "md-next-kintai",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MD NEXT勤怠（LINE + Google Apps Script + スプレッドシート）",
+  "scripts": { "test": "node --test test/gas.test.js" }
+}
