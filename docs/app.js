@@ -753,7 +753,7 @@
     function edit(m) {
       const name = input('text', { value: m.name });
       const dept = select(data.depts.map(function (d) { return d.name; }), m.dept);
-      const roles = ['一般', '部長', '管理者'].concat(data.isOwner || m.role === '主管理者' ? ['主管理者'] : []);
+      const roles = ['一般', '管理者'].concat(m.role === '部長' ? ['部長'] : [], data.isOwner || m.role === '主管理者' ? ['主管理者'] : []);
       const role = select(roles, m.role);
       const join = input('text', { value: m.join, placeholder: '2024/4/1' });
       const used = input('number', { value: m.preUsed != null ? m.preUsed : '', min: 0, step: 0.5, inputmode: 'decimal', style: 'width:7em;flex:none' });
@@ -790,7 +790,7 @@
     function addForm() {
       const name = input('text', { placeholder: '山田 太郎' });
       const dept = select(data.depts.map(function (d) { return d.name; }), data.depts[0] ? data.depts[0].name : '');
-      const role = select(['一般', '部長', '管理者'], '一般');
+      const role = select(['一般', '管理者'], '一般');
       const join = input('text', { placeholder: '2024/4/1' });
       const used = input('number', { placeholder: '0', min: 0, step: 0.5, inputmode: 'decimal', style: 'width:7em;flex:none' });
       const b = btn('登録して招待リンクを作る', 'go', function () {
