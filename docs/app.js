@@ -144,8 +144,11 @@
   const CACHE = 'kintai-cache-v1';
   function readCache() { try { return JSON.parse(localStorage.getItem(CACHE) || 'null'); } catch (e) { return null; } }
   function saveCache(c) { try { localStorage.setItem(CACHE, JSON.stringify(c)); } catch (e) { /* 保存できなくても動く */ } }
+  /** 覚えている一覧から、済んだものを消す（次に開いたとき古いものが出ないように） */
+  function forget(key, done) { const c = readCache(); if (c && Array.isArray(c[key])) { c[key] = c[key].filter(function (x) { return !done(x); }); saveCache(c); } }
   function jstNow() { const d = new Date(Date.now() + 9 * 3600000); return { day: d.toISOString().slice(0, 10), hm: d.getUTCHours() + ':' + String(d.getUTCMinutes()).padStart(2, '0') }; }
-  const FAST = { clockin: 1, clockout: 1, contact: 1, leave: 1, request: 1, help: 1 };
+  const FAST = { clockin: 1, clockout: 1, contact: 1, leave: 1, request: 1, help: 1, 'admin-approvals': 1, 'admin-confirm': 1, 'admin-members': 1 };
+  const KEEP = ['leave', 'mine', 'approvals', 'confirm', 'members']; // 覚えておく画面のデータ
   let GPS = null; // 出勤の位置 { at, p: Promise }
 
   function showPage(page, params) {
@@ -167,8 +170,7 @@
       const cache = MOCK ? null : readCache();
       if (FAST[page] && cache && cache.me && cache.me.registered && cache.me.today === jstNow().day) {
         ME = cache.me; ME.now = jstNow().hm;
-        if (cache.leave) PRE.leave = cache.leave;
-        if (cache.mine) PRE.mine = cache.mine;
+        KEEP.forEach(function (k) { if (cache[k] != null) PRE[k] = cache[k]; });
         $app.addEventListener('input', function () { touched = true; }, { once: true });
         $app.addEventListener('click', function () { touched = true; }, { once: true });
         PRE.early = true; showPage(page, params); delete PRE.early; early = true;
@@ -191,7 +193,11 @@
         try { b = await api('boot', req); } catch (e) { if (!/この操作はありません/.test(e.message)) throw e; b = { me: await api('me') }; }
         ME = b.me;
         ['today', 'out', 'leave', 'mine', 'record', 'approvals', 'confirm', 'members'].forEach(function (k) { if (b[k] != null) fresh[k] = b[k]; });
-        if (ME && ME.registered) { const old = readCache() || {}; saveCache({ me: ME, leave: fresh.leave || old.leave, mine: fresh.mine || old.mine }); }
+        if (ME && ME.registered) {
+          const old = readCache() || {}, c = { me: ME };
+          KEEP.forEach(function (k) { c[k] = fresh[k] != null ? fresh[k] : old[k]; });
+          saveCache(c);
+        }
       } catch (e) { if (page !== 'help' && !early) throw e; }
       if (early) {
         // まだ何も触っていなければ、新しい情報で出し直す
@@ -475,7 +481,7 @@
       field('休む日', from), field('連休のときの最後の日', to, '1日だけなら空欄'), field('種類', el('div', { class: 'stack' }, kind, other)), lastNote, field('理由', reason, '直前の申請のときは必須'),
       el('p', { class: 'muted small' }, '原則' + ME.options.lastMinuteDays + '日前までに申請してください。今日の休みは「連絡」から。'), b));
     const list = card(el('h2', {}, '申請の状況'), mine.length ? el('div', { class: 'list' }, mine.map(function (q) {
-      const c = q.status === '承認待ち' ? btn('取り消す', 'grey small', function (ev) { busy(ev.currentTarget, async function () { await api('request.cancel', { id: q.id }); toast('取り消しました'); pageLeave(); }); }) : null;
+      const c = q.status === '承認待ち' ? btn('取り消す', 'grey small', function (ev) { busy(ev.currentTarget, async function () { await api('request.cancel', { id: q.id }); forget('mine', function (x) { return x.id === q.id; }); toast('取り消しました'); pageLeave(); }); }) : null;
       return el('div', { class: 'item' }, el('div', { class: 'row between' }, el('span', { class: 't' }, q.fromText + (q.toText ? '〜' + q.toText : '')), statusTag(q.status)), el('div', { class: 'small' }, q.content), c);
     })) : el('p', { class: 'muted' }, 'まだ申請はありません'));
     render(bal, form, list);
@@ -493,7 +499,7 @@
       const list = mine.filter(function (q) { return q.type === type; });
       render(tabs(TABS, current, function (t) { current = t; draw(); }), type === '打刻' ? formPunch() : formOt(),
         card(el('h2', {}, '申請の状況'), list.length ? el('div', { class: 'list' }, list.map(function (q) {
-          const c = q.status === '承認待ち' ? btn('取り消す', 'grey small', function (ev) { busy(ev.currentTarget, async function () { await api('request.cancel', { id: q.id }); toast('取り消しました'); mine = await api('request.mine'); draw(); }); }) : null;
+          const c = q.status === '承認待ち' ? btn('取り消す', 'grey small', function (ev) { busy(ev.currentTarget, async function () { await api('request.cancel', { id: q.id }); forget('mine', function (x) { return x.id === q.id; }); toast('取り消しました'); mine = await api('request.mine'); draw(); }); }) : null;
           return el('div', { class: 'item' }, el('div', { class: 'row between' }, el('span', { class: 't' }, q.fromText), statusTag(q.status)), el('div', { class: 'small' }, type === '打刻' ? q.content + ' ' + q.time : q.content.replace('-', '〜')), c);
         })) : el('p', { class: 'muted' }, 'まだ申請はありません')));
     }
@@ -668,7 +674,7 @@
         q.leftDays != null ? el('div', { class: 'small muted' }, '有給の残り：' + q.leftDays + '日') : null);
       const act = function (v, label) {
         return btn(label, v === 'ok' ? 'go small' : 'grey small', function (ev) {
-          busy(ev.currentTarget, async function () { const r = await api('admin.decide', { id: q.id, v: v }); box.replaceChildren(el('div', {}, q.name + 'さんの申請を「' + r.status + '」にしました')); toast('本人にお知らせしました'); });
+          busy(ev.currentTarget, async function () { const r = await api('admin.decide', { id: q.id, v: v }); forget('approvals', function (x) { return x.id === q.id; }); box.replaceChildren(el('div', {}, q.name + 'さんの申請を「' + r.status + '」にしました')); toast('本人にお知らせしました'); });
         });
       };
       box.appendChild(el('div', { class: 'row', style: 'margin-top:8px' }, act('ok', '承認'), q.type === '休み' ? act('alt', '別の日にしてほしい') : act('ng', '承認しない')));
@@ -697,11 +703,11 @@
         row.appendChild(el('span', { class: 'small' }, it.field));
         row.appendChild(t);
         row.appendChild(btn('直す', 'go small', function (ev) {
-          busy(ev.currentTarget, async function () { if (!t.value) throw new Error('時刻を入れてください'); await api('admin.fix', { id: it.id, date: it.date, field: it.field, value: t.value }); toast(it.name + 'さんの' + it.field + 'を直しました'); pageConfirm(); });
+          busy(ev.currentTarget, async function () { if (!t.value) throw new Error('時刻を入れてください'); await api('admin.fix', { id: it.id, date: it.date, field: it.field, value: t.value }); forget('confirm', function (x) { return x.key === it.key; }); toast(it.name + 'さんの' + it.field + 'を直しました'); pageConfirm(); });
         }));
       }
       row.appendChild(btn('☑ 確認済み', 'grey small', function (ev) {
-        busy(ev.currentTarget, async function () { await api('admin.check', { key: it.key, text: it.dateText + ' ' + it.name + ' ' + it.text }); box.remove(); toast('確認済みにしました'); });
+        busy(ev.currentTarget, async function () { await api('admin.check', { key: it.key, text: it.dateText + ' ' + it.name + ' ' + it.text }); forget('confirm', function (x) { return x.key === it.key; }); box.remove(); toast('確認済みにしました'); });
       }));
       box.appendChild(row);
       return box;
