@@ -626,6 +626,13 @@
   }
   function friendStep(onDone, doneLabel) {
     const msg = el('div');
+    // 友だち追加から戻ってきたら、自動で次へ進む
+    let going = false;
+    const back = async function () {
+      if (document.visibilityState !== 'visible' || going) return;
+      if ((await isFriend()) === true) { going = true; document.removeEventListener('visibilitychange', back); await onDone(); }
+    };
+    document.addEventListener('visibilitychange', back);
     return [
       card(el('h2', {}, '① 友だち追加'),
         el('p', {}, '先に「MD NEXT勤怠」を友だち追加してください。追加すると、下にメニューが出て、お知らせが届くようになります。'),
@@ -635,7 +642,9 @@
         msg,
         btn(doneLabel, 'go', function (ev) {
           busy(ev.currentTarget, async function () {
+            if (going) return;
             if ((await isFriend()) === false) { msg.replaceChildren(note('warn', 'まだ友だちになっていません。①の「友だち追加する」を押して、「追加」を押してください。')); return; }
+            going = true; document.removeEventListener('visibilitychange', back);
             await onDone();
           });
         })),
