@@ -126,10 +126,10 @@
    * 送信する前の確認画面。rows: [[項目, 内容], ...]
    * 「戻って直す」で、入力したままの画面に戻る。
    */
-  function confirmSend(rows, send) {
+  function confirmSend(rows, send, title) {
     const saved = Array.prototype.slice.call($app.childNodes);
     const go = btn('送信する', 'go', function () { busy(go, send); });
-    render(card(el('h2', {}, 'この内容でよろしいですか？'),
+    render(card(el('h2', {}, title || 'この内容でよろしいですか？'),
       el('div', { class: 'list' }, rows.filter(function (r) { return r && r[1]; }).map(function (r) {
         return el('div', { class: 'item' }, el('div', { class: 'small muted' }, r[0]), el('div', { style: 'white-space:pre-line;font-weight:700' }, r[1]));
       }))), go, btn('戻って直す', 'grey', function () { $app.replaceChildren.apply($app, saved); window.scrollTo(0, 0); }));
@@ -458,7 +458,7 @@
         const r = await api('request.submit', { type: '休み', kind: kind.value(), other: other.value.trim(), from: from.value, to: to.value || from.value, reason: reason.value });
         await say('申請しました');
         render(card(stateLine('go', '✓', '申請しました'), el('p', {}, r.summary), el('p', { class: 'muted small' }, '承認者：' + r.approver + '。結果はLINEでお知らせします。')), btn('申請の一覧を見る', 'grey', function () { pageLeave(); }), closeBtn());
-      });
+      }, 'この内容で申請しますか？');
     }));
     const form = card(el('h2', {}, '休みを申請する'), el('div', { class: 'stack' },
       field('休む日', from), field('連休のときの最後の日', to, '1日だけなら空欄'), field('種類', el('div', { class: 'stack' }, kind, other)), lastNote, field('理由', reason, '直前の申請のときは必須'),
@@ -500,7 +500,7 @@
         if (!time.value) throw new Error('時刻を入れてください');
         confirmSend([['申請', '打刻の申請'], ['日付', slash(date.value)], ['どれ', which.value()], ['正しい時刻', time.value], ['理由', reason.value.trim()]], async function () {
           sent(await api('request.submit', { type: '打刻', date: date.value, which: which.value(), time: time.value, reason: reason.value }));
-        });
+        }, 'この内容で申請しますか？');
       }));
       return card(el('div', { class: 'stack' },
         el('div', { class: 'note info' }, el('b', {}, '打刻を忘れたとき・打刻できなかったとき'), el('div', { class: 'small' }, '「出勤」や「退勤」を押し忘れた日、電波や位置の問題で押せなかった日は、ここから正しい時刻を申請します。承認されると記録が直ります。')),
@@ -516,7 +516,7 @@
         if (!date.value) throw new Error('日付を選んでください');
         confirmSend([['申請', '残業申請'], ['日付', slash(date.value)], ['時間', s.value + ' 〜 ' + e.value], ['内容', reason.value.trim()]], async function () {
           sent(await api('request.submit', { type: '残業', date: date.value, start: s.value, end: e.value, reason: reason.value }));
-        });
+        }, 'この内容で申請しますか？');
       }));
       return card(el('div', { class: 'stack' }, note('info', '上司と口頭で相談してから申請してください。長くなりそうなときは、もう一度口頭で相談すればOKです（申請し直しは不要）。'),
         field('日付', date), el('div', { class: 'row' }, field('開始', s), el('span', {}, '〜'), field('終了', e)), field('内容', reason), b));
