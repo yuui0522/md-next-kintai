@@ -45,7 +45,7 @@ function init(query) {
       case 'me': return wait(me);
       case 'boot': return (async () => {
         const api = window.mockApi, out = { me: await api('me') };
-        if (d.page === 'clockin' && d.lat != null) out.loc = await api('location.check', d);
+        if (d.page === 'clockin') out.today = { needOut: true, in: place === 'done' ? '9:52' : '', out: '', now: '9:52' };
         if (d.page === 'clockout') out.out = await api('clockout.info');
         if (d.page === 'contact' || d.page === 'leave') out.leave = await api('leave.info');
         if (d.page === 'leave' || d.page === 'request') out.mine = await api('request.mine');
@@ -56,7 +56,7 @@ function init(query) {
         return out;
       })();
       case 'location.check': return wait({ inRange: place === 'in', poor: false, distance: place === 'in' ? 40 : 310, already: place === 'done' ? '9:52' : null, now: '9:52', start: me.plan.start, workday: true });
-      case 'clockin': return wait({ in: '9:52', lateMin: 0, lateType: '', delay: false, holidayWork: false, lateCount: 0 });
+      case 'clockin': if (place === 'out') return wait(null).then(() => { throw new Error('会社に着いてから押してください'); }); return wait({ in: '9:52', lateMin: 0, lateType: '', delay: false, holidayWork: false, lateCount: 0 });
       case 'clockin.request': return wait({ approver: '管理者' });
       case 'clockout.info': return wait({ needOut: true, in: '8:55', out: place === 'outdone' ? '17:30' : '', now: '17:32' });
       case 'clockout': return wait({ in: '8:55', out: '17:32', otMin: 0 });

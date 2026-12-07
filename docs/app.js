@@ -145,7 +145,8 @@
   function readCache() { try { return JSON.parse(localStorage.getItem(CACHE) || 'null'); } catch (e) { return null; } }
   function saveCache(c) { try { localStorage.setItem(CACHE, JSON.stringify(c)); } catch (e) { /* 保存できなくても動く */ } }
   function jstNow() { const d = new Date(Date.now() + 9 * 3600000); return { day: d.toISOString().slice(0, 10), hm: d.getUTCHours() + ':' + String(d.getUTCMinutes()).padStart(2, '0') }; }
-  const FAST = { contact: 1, leave: 1, request: 1, help: 1 };
+  const FAST = { clockin: 1, clockout: 1, contact: 1, leave: 1, request: 1, help: 1 };
+  let GPS = null; // 出勤の位置 { at, p: Promise }
 
   function showPage(page, params) {
     if (page === 'help') return pageHelp();
@@ -170,10 +171,10 @@
         if (cache.mine) PRE.mine = cache.mine;
         $app.addEventListener('input', function () { touched = true; }, { once: true });
         $app.addEventListener('click', function () { touched = true; }, { once: true });
-        showPage(page, params); early = true;
+        PRE.early = true; showPage(page, params); delete PRE.early; early = true;
       }
       // 出勤のときは、LINEの準備と同時に位置を取りはじめる（待ち時間を短くする）
-      const gps = page === 'clockin' ? locate().then(function (p) { return { pos: p }; }, function (e) { return { err: e || {} }; }) : null;
+      if (page === 'clockin' && !GPS) GPS = { at: Date.now(), p: locate().then(function (p) { return { pos: p }; }, function (e) { return { err: e || {} }; }) };
       if (MOCK) idToken = 'mock';
       else {
         await liff.init({ liffId: CFG.LIFF_ID });
@@ -184,13 +185,12 @@
       if (page === 'invite') return pageInvite(params.get('c'));
       // 自分の情報と、その画面のデータを1回で受け取る
       const req = { page: page, which: params.get('w') || 'cur' };
-      if (gps) { PRE.gps = await gps; if (PRE.gps.pos) Object.assign(req, PRE.gps.pos); }
       const fresh = {};
       try {
         let b;
         try { b = await api('boot', req); } catch (e) { if (!/この操作はありません/.test(e.message)) throw e; b = { me: await api('me') }; }
         ME = b.me;
-        ['loc', 'out', 'leave', 'mine', 'record', 'approvals', 'confirm', 'members'].forEach(function (k) { if (b[k] != null) fresh[k] = b[k]; });
+        ['today', 'out', 'leave', 'mine', 'record', 'approvals', 'confirm', 'members'].forEach(function (k) { if (b[k] != null) fresh[k] = b[k]; });
         if (ME && ME.registered) { const old = readCache() || {}; saveCache({ me: ME, leave: fresh.leave || old.leave, mine: fresh.mine || old.mine }); }
       } catch (e) { if (page !== 'help' && !early) throw e; }
       if (early) {
@@ -219,31 +219,39 @@
         '<circle cx="' + (inside ? 152 : 228) + '" cy="' + (inside ? 74 : 100) + '" r="7" fill="#1c7ed6" stroke="#fff" stroke-width="3"/>';
       return svg;
     }
-    function distLine(d) { return d == null ? null : el('div', { class: 'muted' }, '会社から ', el('b', { style: 'font-size:20px;color:#16181c' }, d + 'm')); }
-    async function check() {
-      let r;
-      const first = PRE.gps; delete PRE.gps;
-      if (first && first.err) return failed(first.err.code === 1);
-      if (first && PRE.loc) { pos = first.pos; r = PRE.loc; delete PRE.loc; }
-      else {
-        render(spinner('位置を確認しています…'));
-        try { pos = first ? first.pos : await locate(); } catch (e) { return failed(e && e.code === 1); }
-        try { r = await api('location.check', pos); } catch (e) { return render(errorCard(e.message)); }
-      }
-      if (r.already) return render(card(stateLine('go', '✓', 'すでに出勤しています'), el('div', { class: 'big' }, r.already)), closeBtn(), undoBlock(r.already));
-      if (r.poor) return render(card(stateLine('late', '!', '位置のずれが大きいようです'), el('p', {}, '少し待ってから、もう一度確認してください。窓の近くだと取れやすくなります。')), btn('もう一度確認', 'grey', check), requestBlock());
-      if (!r.inRange) {
-        return render(card(stateLine('warn', '✕', 'まだ打刻できません'), distLine(r.distance), mapPic(false), el('p', {}, '会社に着いてから押してください。')),
-          btn('もう一度確認', 'grey', check),
-          note('info', '遅れそうなときは、メニューの「連絡」から' + (ME.plan.deadline ? ' ' + ME.plan.deadline + ' までに' : '') + '連絡してください。'));
-      }
+    /** 位置は画面を開いたときから取りはじめる（2分より古ければ取り直す） */
+    function freshGps() {
+      if (!GPS || Date.now() - GPS.at > 120000) { const at = Date.now(); GPS = { at: at, p: locate().then(function (x) { return { pos: x }; }, function (e) { return { err: e || {} }; }) }; }
+      return GPS.p;
+    }
+    function check() {
+      freshGps();
+      const t = PRE.today; delete PRE.today;
+      if (t && t.in) return render(card(stateLine('go', '✓', 'すでに出勤しています'), el('div', { class: 'big' }, t.in)), closeBtn(), undoBlock(t.in));
       const go = btn('出勤する', 'go', function () { busy(go, submit); });
-      render(card(stateLine('go', '✓', '会社に着いています'), distLine(r.distance), mapPic(true)),
-        card(el('div', { class: 'center' }, el('div', { style: 'font-size:20px;font-weight:800' }, '出勤しますか？'), el('div', { class: 'muted' }, '今の時刻'), el('div', { class: 'big' }, r.now))),
-        go, btn('やめる', 'grey', closeWin), el('p', { class: 'muted small' }, '位置は、出勤の画面を開いたときだけ確認します。'));
+      render(card(el('div', { class: 'center' }, el('div', { style: 'font-size:20px;font-weight:800' }, '出勤しますか？'), el('div', { class: 'muted' }, '今の時刻'), el('div', { class: 'big' }, (t && t.now) || jstNow().hm))),
+        go, btn('やめる', 'grey', closeWin), el('p', { class: 'muted small' }, '「出勤する」を押したときに、会社にいるか確認します。'));
+    }
+    function outside() {
+      render(card(stateLine('warn', '✕', 'まだ打刻できません'), mapPic(false), el('p', {}, '会社に着いてから押してください。')),
+        btn('もう一度ためす', 'grey', function () { GPS = null; check(); }),
+        note('info', '遅れそうなときは、メニューの「連絡」から' + (ME.plan.deadline ? ' ' + ME.plan.deadline + ' までに' : '') + '連絡してください。'));
+    }
+    function poor() {
+      render(card(stateLine('late', '!', '位置のずれが大きいようです'), el('p', {}, '少し待ってから、もう一度ためしてください。窓の近くだと取れやすくなります。')),
+        btn('もう一度ためす', 'grey', function () { GPS = null; check(); }), requestBlock());
     }
     async function submit() {
-      const r = await api('clockin', pos);
+      const g = await freshGps();
+      if (g.err) { GPS = null; return failed(g.err.code === 1); }
+      pos = g.pos;
+      let r;
+      try { r = await api('clockin', pos); } catch (e) {
+        GPS = null;
+        if (/会社に着いてから/.test(e.message)) return outside();
+        if (/位置のずれ/.test(e.message)) return poor();
+        throw e;
+      }
       await say('出勤しました');
       let head, body;
       if (r.already) { head = stateLine('go', '✓', 'すでに出勤しています'); body = r.in; }
@@ -279,7 +287,7 @@
           el('li', {}, denied ? 'LINEに位置情報の使用が許可されていません。' : '電波のよい場所で、もう一度お試しください。'),
           el('li', {}, 'iPhone：設定 → LINE → 位置情報 →「このAppの使用中」'),
           el('li', {}, 'Android：設定 → アプリ → LINE → 権限 → 位置情報 →「アプリの使用中のみ許可」'))),
-        btn('もう一度確認', 'grey', check), requestBlock());
+        btn('もう一度ためす', 'grey', function () { GPS = null; check(); }), requestBlock());
     }
     check();
   }
@@ -288,15 +296,18 @@
   async function pageClockout() {
     setTitle('退勤');
     let s = PRE.out; delete PRE.out;
+    // 前の情報ですぐ開いたとき：出勤・退勤の記録は「退勤する」を押したときに確かめる
+    if (!s && PRE.early) s = { needOut: ME.deptInfo.needOut, in: null, out: '', now: jstNow().hm, guess: true };
     if (!s) { render(spinner()); try { s = await api('clockout.info'); } catch (e) { return render(errorCard(e.message)); } }
     if (!s.needOut) return render(card(stateLine('info', 'i', 'この部署は退勤の打刻はありません')), closeBtn());
-    if (!s.in) return render(card(stateLine('late', '!', '今日の出勤の記録がありません'), el('p', {}, '先に「出勤」を押してください。押し忘れた日は「その他の申請」→「打刻の申請」から申請できます。')), closeBtn());
+    if (!s.in && !s.guess) return render(card(stateLine('late', '!', '今日の出勤の記録がありません'), el('p', {}, '先に「出勤」を押してください。押し忘れた日は「その他の申請」→「打刻の申請」から申請できます。')), closeBtn());
     if (s.out) return render(card(stateLine('go', '✓', 'すでに退勤しています'), el('div', { class: 'big' }, s.out)), closeBtn(), undoOut(s.out));
     const go = btn('退勤する', 'go', function () { busy(go, submit); });
     render(card(el('div', { class: 'center' }, el('div', { style: 'font-size:20px;font-weight:800' }, '退勤しますか？'), el('div', { class: 'muted' }, '今の時刻'), el('div', { class: 'big' }, s.now),
-      el('div', { class: 'muted small' }, '今日の出勤 ' + s.in))), go, btn('やめる', 'grey', closeWin));
+      s.in ? el('div', { class: 'muted small' }, '今日の出勤 ' + s.in) : null)), go, btn('やめる', 'grey', closeWin));
     async function submit() {
-      const r = await api('clockout');
+      let r;
+      try { r = await api('clockout'); } catch (e) { return render(card(stateLine('late', '!', '退勤できませんでした'), el('p', {}, e.message)), closeBtn()); }
       await say('退勤しました');
       render(card(stateLine('go', '✓', r.already ? 'すでに退勤しています' : '退勤しました'), el('div', { class: 'big' }, r.out),
         r.already ? null : el('p', {}, r.in + ' 〜 ' + r.out + '　お疲れさまでした！')), closeBtn(), undoOut(r.out));
