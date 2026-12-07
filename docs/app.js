@@ -616,7 +616,8 @@
   const OA_ID = CFG.OA_ID || '@853ccjcy';
   async function isFriend() {
     if (MOCK) return !/(^|&)friend=0/.test(window.KINTAI_PREVIEW_QUERY || location.search.slice(1)) || window.KINTAI_MOCK_ADDED === true;
-    try { return liff.getFriendship ? (await liff.getFriendship()).friendFlag : true; } catch (e) { return true; } // 確認できないときは先へ進む
+    // true＝友だち／false＝まだ／null＝確認できない（LINEの設定によっては確認できない）
+    try { return liff.getFriendship ? !!(await liff.getFriendship()).friendFlag : null; } catch (e) { return null; }
   }
   function openAddFriend() {
     if (MOCK) { window.KINTAI_MOCK_ADDED = true; return; }
@@ -634,7 +635,7 @@
         msg,
         btn(doneLabel, 'go', function (ev) {
           busy(ev.currentTarget, async function () {
-            if (!(await isFriend())) { msg.replaceChildren(note('warn', 'まだ友だちになっていません。①の「友だち追加する」を押して、「追加」を押してください。')); return; }
+            if ((await isFriend()) === false) { msg.replaceChildren(note('warn', 'まだ友だちになっていません。①の「友だち追加する」を押して、「追加」を押してください。')); return; }
             await onDone();
           });
         })),
@@ -643,7 +644,8 @@
   async function pageInvite(code) {
     setTitle('登録');
     render(spinner('確認しています…'));
-    if (!(await isFriend())) {
+    // 友だちだと確かめられたときだけ、すぐ登録。それ以外は先に友だち追加をしてもらう
+    if ((await isFriend()) !== true) {
       return render(card(stateLine('late', '!', 'あと少しで登録できます')), friendStep(function () { return acceptInvite(code); }, '登録する'));
     }
     return acceptInvite(code);
@@ -652,8 +654,13 @@
     render(spinner('登録しています…'));
     try {
       const r = await api('invite.accept', { code: code });
-      if (r.already) return render(card(stateLine('go', '✓', 'すでに登録されています'), el('p', {}, r.name + 'さんとして登録済みです。トーク画面を開き直すと、メニューが表示されます。')), closeBtn());
-      render(card(stateLine('go', '✓', '登録が完了しました'), el('p', {}, r.name + 'さん（' + r.dept + '）、よろしくお願いします。'), el('p', { class: 'small muted' }, 'トーク画面を開き直すと、下にメニューが表示されます。')),
+      // 友だちだと確かめられないときは、最後にもう一度「友だち追加」のボタンを出す
+      const friend = await isFriend();
+      const addBox = friend === true ? null : card(el('h2', {}, '📱 友だち追加を忘れずに'),
+        el('p', { class: 'small' }, '「MD NEXT勤怠」を友だち追加すると、トーク画面の下にメニューが出ます。まだの人は押してください。'),
+        btn('友だち追加する', 'go', function () { openAddFriend(); }));
+      if (r.already) return render(card(stateLine('go', '✓', 'すでに登録されています'), el('p', {}, r.name + 'さんとして登録済みです。トーク画面を開き直すと、メニューが表示されます。')), addBox, closeBtn());
+      render(card(stateLine('go', '✓', '登録が完了しました'), el('p', {}, r.name + 'さん（' + r.dept + '）、よろしくお願いします。'), el('p', { class: 'small muted' }, 'トーク画面を開き直すと、下にメニューが表示されます。')), addBox,
         card(el('h2', {}, '🔰 はじめに、これだけ'), el('ul', { class: 'small' }, el('li', {}, '出勤は会社に着いてから押す'), el('li', {}, '遅れるときは期限までに「連絡」'), el('li', {}, '最初の出勤で位置情報を「アプリの使用中は許可」に'))),
         btn('使い方を見る', 'grey', function () { goPage('help'); }), closeBtn());
     } catch (e) { render(errorCard(e.message)); }
