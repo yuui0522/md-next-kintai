@@ -105,22 +105,63 @@
     return Promise.resolve();
   }
 
+  /** 開いたときにまとめて受け取ったデータ（1回だけ使う） */
+  let PRE = {};
+  function pre(key, action, data) {
+    if (PRE[key] != null) { const v = PRE[key]; delete PRE[key]; return Promise.resolve(v); }
+    return api(action, data);
+  }
+  /** 位置を取る（出勤のとき） */
+  function locate() {
+    if (MOCK) return Promise.resolve().then(function () { return window.mockPosition(); });
+    return new Promise(function (ok, ng) {
+      if (!navigator.geolocation) return ng({ code: 0 });
+      navigator.geolocation.getCurrentPosition(function (p) { ok({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }); }, ng, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+    });
+  }
+  /**
+   * 送信する前の確認画面。rows: [[項目, 内容], ...]
+   * 「戻って直す」で、入力したままの画面に戻る。
+   */
+  function confirmSend(rows, send) {
+    const saved = Array.prototype.slice.call($app.childNodes);
+    const go = btn('送信する', 'go', function () { busy(go, send); });
+    render(card(el('h2', {}, 'この内容でよろしいですか？'),
+      el('div', { class: 'list' }, rows.filter(function (r) { return r && r[1]; }).map(function (r) {
+        return el('div', { class: 'item' }, el('div', { class: 'small muted' }, r[0]), el('div', { style: 'white-space:pre-line;font-weight:700' }, r[1]));
+      }))), go, btn('戻って直す', 'grey', function () { $app.replaceChildren.apply($app, saved); window.scrollTo(0, 0); }));
+  }
+  /** 入力のチェックをして、だめならお知らせを出す */
+  function checked(fn) { return function () { try { fn(); } catch (e) { toast(e.message); } }; }
+
   function loadScript(src) { return new Promise(function (ok, ng) { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = ng; document.head.appendChild(s); }); }
 
   /* ---------- 起動 ---------- */
   async function boot() {
     try {
       document.getElementById('who').textContent = '';
-      if (MOCK) { if (!window.mockApi) await loadScript('mock-api.js'); idToken = 'mock'; }
+      PRE = {};
+      const params = new URLSearchParams(PREVIEW ? (window.KINTAI_PREVIEW_QUERY || '') : location.search);
+      const page = params.get('p') || 'record';
+      if (MOCK && !window.mockApi) await loadScript('mock-api.js');
+      // 出勤のときは、LINEの準備と同時に位置を取りはじめる（待ち時間を短くする）
+      const gps = page === 'clockin' ? locate().then(function (p) { return { pos: p }; }, function (e) { return { err: e || {} }; }) : null;
+      if (MOCK) idToken = 'mock';
       else {
         await liff.init({ liffId: CFG.LIFF_ID });
         if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
         idToken = liff.getIDToken();
       }
-      const params = new URLSearchParams(PREVIEW ? (window.KINTAI_PREVIEW_QUERY || '') : location.search);
-      const page = params.get('p') || 'record';
       if (page === 'invite') return pageInvite(params.get('c'));
-      try { ME = await api('me'); } catch (e) { if (page !== 'help') throw e; }
+      // 自分の情報と、その画面のデータを1回で受け取る
+      const req = { page: page, which: params.get('w') || 'cur' };
+      if (gps) { PRE.gps = await gps; if (PRE.gps.pos) Object.assign(req, PRE.gps.pos); }
+      try {
+        let b;
+        try { b = await api('boot', req); } catch (e) { if (!/この操作はありません/.test(e.message)) throw e; b = { me: await api('me') }; }
+        ME = b.me;
+        ['loc', 'leave', 'mine', 'record', 'approvals', 'confirm', 'members'].forEach(function (k) { if (b[k] != null) PRE[k] = b[k]; });
+      } catch (e) { if (page !== 'help') throw e; }
       if (page === 'help') return pageHelp();
       if (!ME || !ME.registered) { setTitle('MD NEXT勤怠'); return render(card(stateLine('info', 'i', 'まだ登録されていません'), el('p', {}, '管理者から届いた「招待リンク」を開いて登録してください。'))); }
       document.getElementById('who').textContent = ME.member.name + '（' + ME.member.dept + '）';
@@ -134,13 +175,6 @@
   function pageClockin() {
     setTitle('出勤');
     let pos = null;
-    function locate() {
-      if (MOCK) return Promise.resolve(window.mockPosition());
-      return new Promise(function (ok, ng) {
-        if (!navigator.geolocation) return ng({ code: 0 });
-        navigator.geolocation.getCurrentPosition(function (p) { ok({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }); }, ng, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
-      });
-    }
     function mapPic(inside) {
       const ns = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(ns, 'svg');
@@ -153,10 +187,15 @@
     }
     function distLine(d) { return d == null ? null : el('div', { class: 'muted' }, '会社から ', el('b', { style: 'font-size:20px;color:#16181c' }, d + 'm')); }
     async function check() {
-      render(spinner('位置を確認しています…'));
-      try { pos = await locate(); } catch (e) { return failed(e && e.code === 1); }
       let r;
-      try { r = await api('location.check', pos); } catch (e) { return render(errorCard(e.message)); }
+      const first = PRE.gps; delete PRE.gps;
+      if (first && first.err) return failed(first.err.code === 1);
+      if (first && PRE.loc) { pos = first.pos; r = PRE.loc; delete PRE.loc; }
+      else {
+        render(spinner('位置を確認しています…'));
+        try { pos = first ? first.pos : await locate(); } catch (e) { return failed(e && e.code === 1); }
+        try { r = await api('location.check', pos); } catch (e) { return render(errorCard(e.message)); }
+      }
       if (r.already) return render(card(stateLine('go', '✓', 'すでに出勤しています'), el('div', { class: 'big' }, r.already)), closeBtn(), undoBlock(r.already));
       if (r.poor) return render(card(stateLine('late', '!', '位置のずれが大きいようです'), el('p', {}, '少し待ってから、もう一度確認してください。窓の近くだと取れやすくなります。')), btn('もう一度確認', 'grey', check), requestBlock());
       if (!r.inRange) {
@@ -165,9 +204,9 @@
           note('info', '遅れそうなときは、メニューの「連絡」から' + (ME.plan.deadline ? ' ' + ME.plan.deadline + ' までに' : '') + '連絡してください。'));
       }
       const go = btn('出勤する', 'go', function () { busy(go, submit); });
-      render(card(stateLine('go', '✓', '打刻できます'), distLine(r.distance), mapPic(true)),
-        card(el('div', { class: 'center' }, el('div', { class: 'muted' }, '今の時刻'), el('div', { class: 'big' }, r.now))),
-        go, el('p', { class: 'muted small' }, '位置は、このボタンを押すときだけ確認します。'));
+      render(card(stateLine('go', '✓', '会社に着いています'), distLine(r.distance), mapPic(true)),
+        card(el('div', { class: 'center' }, el('div', { style: 'font-size:20px;font-weight:800' }, '出勤しますか？'), el('div', { class: 'muted' }, '今の時刻'), el('div', { class: 'big' }, r.now))),
+        go, btn('やめる', 'grey', closeWin), el('p', { class: 'muted small' }, '位置は、出勤の画面を開いたときだけ確認します。'));
     }
     async function submit() {
       const r = await api('clockin', pos);
@@ -217,7 +256,7 @@
     const TABS = ['遅刻・遅延', '外回り', '今日休みます', '早退します'];
     let current = TABS.indexOf(params.get('t')) >= 0 ? params.get('t') : TABS[0];
     let leave = null;
-    api('leave.info').then(function (l) { leave = l; }).catch(function () {});
+    pre('leave', 'leave.info').then(function (l) { leave = l; }).catch(function () {});
     function deadlineNote() {
       if (!ME.plan.workday) return note('info', '今日はお休みの日です（' + ME.plan.offReason + '）');
       const late = hm(ME.now) > hm(ME.plan.deadline);
@@ -236,38 +275,39 @@
       const detail = input('text', { placeholder: '例：寝坊、通院など（なくてもOK）' });
       const st = hm(ME.plan.start) || 600;
       const eta = select(times(st, st + 180, 5), times(st + 15, st + 15, 5)[0]);
-      const b = btn('送信する', 'go', function () {
-        busy(b, async function () {
-          if (!reason.value()) throw new Error('理由を選んでください');
+      const b = btn('確認へ進む', 'go', checked(function () {
+        if (!reason.value()) throw new Error('理由を選んでください');
+        confirmSend([['連絡', '遅刻・遅延'], ['理由', reason.value()], ['詳しい内容', detail.value.trim()], ['到着予定', eta.value]], async function () {
           const r = await api('contact.submit', { type: '遅刻・遅延', reason: reason.value(), detail: detail.value, eta: eta.value });
           done((reason.value() === '寝坊・体調・私用など' ? '遅刻' : '遅延（' + reason.value() + '）') + '・' + eta.value + '着予定', r.afterDeadline ? note('late', '期限を過ぎていましたが、連絡ありとして記録しました') : null);
         });
-      });
+      }));
       return card(el('div', { class: 'stack' }, field('理由', reason), field('理由の詳しい内容', detail, 'なくてもOK'), field('到着予定', eta), b));
     }
     function formOutside() {
       const ahead = new Date(Date.parse(ME.today) + 60 * 86400000).toISOString().slice(0, 10);
       const day = input('date', { min: ME.today, max: ahead, value: ME.today });
       const customer = input('text', { placeholder: '例：〇〇様（なければ空欄）' });
-      const purpose = selectOther(ME.options.purposes.length ? ME.options.purposes : ['現地案内', '契約', '物件確認', 'その他'], '例：市役所、現地確認');
-      const area = selectOther(ME.options.areas.length ? ME.options.areas : ['その他'], '例：箕面市');
+      const purpose = input('text', { placeholder: '例：現地案内、契約、市役所' });
+      const area = input('text', { placeholder: '例：箕面市' });
       const retKind = radios('ret', [{ value: 'time', label: '時刻を選ぶ' }, { value: 'none', label: '戻らない' }], 'time', true);
       const end = hm(ME.deptInfo.end) || 18 * 60;
       const ret = select(times(hm(ME.deptInfo.start) || 600, end, 30), '13:00');
       retKind.onChange(function () { ret.disabled = retKind.value() === 'none'; });
-      const b = btn('送信する', 'go', function () {
-        busy(b, async function () {
-          if (!day.value) throw new Error('日にちを選んでください');
-          if (!purpose.value()) throw new Error(purpose.isOther() ? '用件の内容を書いてください' : '用件を選んでください');
-          if (area.isOther() && !area.value()) throw new Error('エリアの場所を書いてください');
-          const r = await api('contact.submit', { type: '外回り', date: day.value, customer: customer.value.trim(), purpose: purpose.value(), area: area.value(), ret: retKind.value() === 'none' ? '今日は戻らない' : ret.value });
+      const b = btn('確認へ進む', 'go', checked(function () {
+        const cu = customer.value.trim(), pu = purpose.value.trim(), ar = area.value.trim();
+        const back = retKind.value() === 'none' ? '戻らない' : ret.value + ' ごろ戻る';
+        if (!day.value) throw new Error('日にちを選んでください');
+        if (!pu) throw new Error('用件を書いてください');
+        if (!ar) throw new Error('エリア（場所）を書いてください');
+        confirmSend([['連絡', '外回り'], ['日にち', slash(day.value)], ['お客様名', cu], ['用件', pu], ['エリア', ar], ['戻り', back]], async function () {
+          await api('contact.submit', { type: '外回り', date: day.value, customer: cu, purpose: pu, area: ar, ret: retKind.value() === 'none' ? '今日は戻らない' : ret.value });
           const when = day.value === ME.today ? '' : slash(day.value).slice(5) + ' ';
-          done(when + '外回り・' + [customer.value.trim(), purpose.value(), area.value()].filter(Boolean).join('・') + '・' + (retKind.value() === 'none' ? '戻らない' : ret.value + '戻り'),
+          done(when + '外回り・' + [cu, pu, ar].filter(Boolean).join('・') + '・' + (retKind.value() === 'none' ? '戻らない' : ret.value + '戻り'),
             note('info', retKind.value() === 'none' ? '始業時刻に出勤したことになります。' : '戻ったら、会社で「出勤」を押してください。'));
-          void r;
         });
-      });
-      return card(el('div', { class: 'stack' }, field('日にち', day, '先の日も選べます'), field('お客様名', customer, 'なくてもOK'), field('用件', purpose), field('エリア', area), field('戻り', el('div', { class: 'stack' }, retKind, ret)), b));
+      }));
+      return card(el('div', { class: 'stack' }, field('日にち', day, '先の日も選べます'), field('お客様名', customer, 'なくてもOK'), field('用件', purpose, '自分で書いてください'), field('エリア', area, '自分で書いてください'), field('戻り', el('div', { class: 'stack' }, retKind, ret)), b));
     }
     function formAbsent() {
       const pm = ME.deptInfo.pmStart || '14:00';
@@ -277,14 +317,15 @@
       reason.onChange(function () { detail.classList.toggle('hidden', reason.value() !== 'その他'); });
       const left = leave ? '（残り' + leave.available + '日）' : '';
       const paid = radios('paid', [{ value: '1', label: '有給を使う' + left }, { value: '0', label: '使わない（欠勤）' }], '', false);
-      const b = btn('送信する', 'go', function () {
-        busy(b, async function () {
-          if (!reason.value()) throw new Error('理由を選んでください');
-          if (!paid.value()) throw new Error('有給を使うか選んでください');
+      const b = btn('確認へ進む', 'go', checked(function () {
+        if (!reason.value()) throw new Error('理由を選んでください');
+        if (reason.value() === 'その他' && !detail.value.trim()) throw new Error('その他の理由を書いてください');
+        if (!paid.value()) throw new Error('有給を使うか選んでください');
+        confirmSend([['連絡', '今日休みます'], ['休む範囲', range.value()], ['理由', reason.value() === 'その他' ? detail.value.trim() : reason.value()], ['有給', paid.value() === '1' ? '有給を使う' : '使わない（欠勤）']], async function () {
           await api('contact.submit', { type: '休み', range: range.value(), reason: reason.value(), detail: detail.value, paid: paid.value() === '1' });
           done('休み（' + range.value() + '）・' + (paid.value() === '1' ? '有給' : '欠勤'), note('ok', 'お大事にしてください。'));
         });
-      });
+      }));
       return card(el('div', { class: 'stack' }, field('休む範囲', range), field('理由', el('div', { class: 'stack' }, reason, detail)), field('有給', paid), el('p', { class: 'muted small' }, '今日の休みは承認なしで確定します。前もって決める休みは「休み申請」から。'), b));
     }
     function formEarly() {
@@ -294,14 +335,16 @@
       const detail = input('text', { placeholder: 'その他の理由', class: 'hidden' });
       reason.onChange(function () { detail.classList.toggle('hidden', reason.value() !== 'その他'); });
       const paid = before ? radios('paid', [{ value: '1', label: '午後を有給にする（0.5日）' }, { value: '0', label: '有給を使わない（欠勤）' }], '') : null;
-      const b = btn('送信する', 'go', function () {
-        busy(b, async function () {
-          if (!reason.value()) throw new Error('理由を選んでください');
-          if (paid && !paid.value()) throw new Error('有給を使うか選んでください');
+      const b = btn('確認へ進む', 'go', checked(function () {
+        if (!reason.value()) throw new Error('理由を選んでください');
+        if (reason.value() === 'その他' && !detail.value.trim()) throw new Error('その他の理由を書いてください');
+        if (paid && !paid.value()) throw new Error('有給を使うか選んでください');
+        confirmSend([['連絡', '早退します（送信した時刻で記録）'], ['理由', reason.value() === 'その他' ? detail.value.trim() : reason.value()], paid ? ['午後', paid.value() === '1' ? '有給にする（0.5日）' : '有給を使わない（欠勤）'] : null], async function () {
+          const now = new Date(), t = now.getHours() + ':' + String(now.getMinutes()).padStart(2, '0');
           await api('contact.submit', { type: '早退', reason: reason.value(), detail: detail.value, paid: paid ? paid.value() === '1' : false });
-          done('早退 ' + ME.now, note('ok', 'お大事にしてください。'));
+          done('早退 ' + (MOCK ? ME.now : t), note('ok', 'お大事にしてください。'));
         });
-      });
+      }));
       return card(el('div', { class: 'stack' },
         note('info', '押した時刻（今：' + ME.now + '）で早退として記録します。' + (ME.deptInfo.needOut ? '退勤も同じ時刻で記録します。' : '')),
         field('理由', el('div', { class: 'stack' }, reason, detail)), paid ? field(pm + 'より前なので、午後の扱い', paid) : null, b));
@@ -314,7 +357,7 @@
     setTitle('休み申請');
     render(spinner());
     let info, mine;
-    try { info = await api('leave.info'); mine = (await api('request.mine')).filter(function (q) { return q.type === '休み'; }); } catch (e) { return render(errorCard(e.message)); }
+    try { info = await pre('leave', 'leave.info'); mine = (await pre('mine', 'request.mine')).filter(function (q) { return q.type === '休み'; }); } catch (e) { return render(errorCard(e.message)); }
     const bal = card(el('h2', {}, '有給の残り'), el('div', { class: 'row between' }, el('div', { class: 'big' }, info.available + '日'), info.pending ? tag('うち申請中 ' + info.pending + '日', 'wait') : null),
       el('div', { class: 'list' }, info.grants.map(function (g) {
         return el('div', { class: 'item' }, el('div', { class: 'small' }, slash(g.date) + 'にもらった分　残り ', el('b', {}, g.remaining + '日')),
@@ -340,16 +383,20 @@
       lastNote.classList.toggle('hidden', !last);
     }
     from.addEventListener('change', refresh);
-    const b = btn('申請する', 'go', function () {
-      busy(b, async function () {
-        if (!from.value) throw new Error('日付を選んでください');
-        if (!kind.value()) throw new Error('休みの種類を選んでください');
-        if (kind.value() === 'その他' && !other.value.trim()) throw new Error('「その他」の内容を書いてください');
+    const b = btn('確認へ進む', 'go', checked(function () {
+      if (!from.value) throw new Error('日付を選んでください');
+      if (to.value && to.value < from.value) throw new Error('最後の日は、休む日より後にしてください');
+      if (!kind.value()) throw new Error('休みの種類を選んでください');
+      if (kind.value() === 'その他' && !other.value.trim()) throw new Error('「その他」の内容を書いてください');
+      const last = daysBetween(ME.today, from.value) < ME.options.lastMinuteDays;
+      if (last && !reason.value.trim()) throw new Error('直前の申請なので、理由を書いてください');
+      const days = to.value && to.value !== from.value ? slash(from.value) + ' 〜 ' + slash(to.value) : slash(from.value);
+      confirmSend([['休む日', days], ['種類', kind.value() === 'その他' ? 'その他（' + other.value.trim() + '）' : kind.value()], ['理由', reason.value.trim()]], async function () {
         const r = await api('request.submit', { type: '休み', kind: kind.value(), other: other.value.trim(), from: from.value, to: to.value || from.value, reason: reason.value });
         await say('申請しました');
         render(card(stateLine('go', '✓', '申請しました'), el('p', {}, r.summary), el('p', { class: 'muted small' }, '承認者：' + r.approver + '。結果はLINEでお知らせします。')), btn('申請の一覧を見る', 'grey', function () { pageLeave(); }), closeBtn());
       });
-    });
+    }));
     const form = card(el('h2', {}, '休みを申請する'), el('div', { class: 'stack' },
       field('休む日', from), field('連休のときの最後の日', to, '1日だけなら空欄'), field('種類', el('div', { class: 'stack' }, kind, other)), lastNote, field('理由', reason, '直前の申請のときは必須'),
       el('p', { class: 'muted small' }, '原則' + ME.options.lastMinuteDays + '日前までに申請してください。今日の休みは「連絡」から。'), b));
@@ -362,11 +409,11 @@
 
   /* ---------- その他の申請（打刻・残業） ---------- */
   async function pageRequest(params) {
-    setTitle('その他の申請');
+    setTitle('その他の申請（打刻忘れなど）');
     const TABS = ['打刻の申請'].concat(ME.deptInfo.ot ? ['残業申請'] : []);
     let current = TABS.indexOf(params.get('t')) >= 0 ? params.get('t') : TABS[0];
     let mine = [];
-    try { mine = await api('request.mine'); } catch (e) { /* 一覧なしで続ける */ }
+    try { mine = await pre('mine', 'request.mine'); } catch (e) { /* 一覧なしで続ける */ }
     function draw() {
       const type = current === '打刻の申請' ? '打刻' : '残業';
       const list = mine.filter(function (q) { return q.type === type; });
@@ -385,10 +432,16 @@
       const which = radios('which', ['出勤'].concat(ME.deptInfo.needOut ? ['退勤'] : []), '出勤', true);
       const time = input('time', { value: '' });
       const reason = input('text', { placeholder: '例：押し忘れ' });
-      const b = btn('申請する', 'go', function () {
-        busy(b, async function () { if (!time.value) throw new Error('時刻を入れてください'); sent(await api('request.submit', { type: '打刻', date: date.value, which: which.value(), time: time.value, reason: reason.value })); });
-      });
-      return card(el('div', { class: 'stack' }, note('info', '押し忘れや、位置が取れなかったときの申請です。承認されると記録が直ります。'), field('日付', date), field('どれ', which), field('正しい時刻', time), field('理由', reason), b));
+      const b = btn('確認へ進む', 'go', checked(function () {
+        if (!date.value) throw new Error('日付を選んでください');
+        if (!time.value) throw new Error('時刻を入れてください');
+        confirmSend([['申請', '打刻の申請'], ['日付', slash(date.value)], ['どれ', which.value()], ['正しい時刻', time.value], ['理由', reason.value.trim()]], async function () {
+          sent(await api('request.submit', { type: '打刻', date: date.value, which: which.value(), time: time.value, reason: reason.value }));
+        });
+      }));
+      return card(el('div', { class: 'stack' },
+        el('div', { class: 'note info' }, el('b', {}, '打刻を忘れたとき・打刻できなかったとき'), el('div', { class: 'small' }, '「出勤」や「退勤」を押し忘れた日、電波や位置の問題で押せなかった日は、ここから正しい時刻を申請します。承認されると記録が直ります。')),
+        field('日付', date), field('どれ', which), field('正しい時刻', time), field('理由', reason), b));
     }
     function formOt() {
       const end = hm(ME.deptInfo.end) || 17 * 60;
@@ -396,9 +449,12 @@
       const s = select(times(end, 23 * 60 + 45, 15), times(end, end, 15)[0]);
       const e = select(times(end + 15, 24 * 60, 15), times(end + 30, end + 30, 15)[0]);
       const reason = input('text', { placeholder: '例：月末の請求書作成' });
-      const b = btn('申請する', 'go', function () {
-        busy(b, async function () { sent(await api('request.submit', { type: '残業', date: date.value, start: s.value, end: e.value, reason: reason.value })); });
-      });
+      const b = btn('確認へ進む', 'go', checked(function () {
+        if (!date.value) throw new Error('日付を選んでください');
+        confirmSend([['申請', '残業申請'], ['日付', slash(date.value)], ['時間', s.value + ' 〜 ' + e.value], ['内容', reason.value.trim()]], async function () {
+          sent(await api('request.submit', { type: '残業', date: date.value, start: s.value, end: e.value, reason: reason.value }));
+        });
+      }));
       return card(el('div', { class: 'stack' }, note('info', '上司と口頭で相談してから申請してください。長くなりそうなときは、もう一度口頭で相談すればOKです（申請し直しは不要）。'),
         field('日付', date), el('div', { class: 'row' }, field('開始', s), el('span', {}, '〜'), field('終了', e)), field('内容', reason), b));
     }
@@ -412,7 +468,7 @@
     async function draw() {
       render(tabs(['今の期間', '前の期間'], which === 'cur' ? '今の期間' : '前の期間', function (t) { which = t === '今の期間' ? 'cur' : 'prev'; draw(); }), spinner());
       let r;
-      try { r = await api('record', { which: which }); } catch (e) { return render(errorCard(e.message)); }
+      try { r = await pre('record', 'record', { which: which }); } catch (e) { return render(errorCard(e.message)); }
       const s = r.sum;
       const tiles = [['出勤', s.work + '日'], ['遅刻', s.late + '回'], ['遅刻の合計', s.lateMin + '分'], ['遅延', s.delay + '回'], ['有給', s.paid + '日'], ['欠勤', s.absent + '日'], ['外回り', s.outside + '回'], ['早退', s.early + '回']];
       if (r.showOt) tiles.push(['残業', Math.floor(s.ot / 60) + ':' + String(s.ot % 60).padStart(2, '0')]);
@@ -433,8 +489,9 @@
   /* ---------- 使い方 ---------- */
   const FAQ = [
     ['位置が取れない', 'スマホの設定で、LINEの位置情報を「アプリの使用中は許可」にしてください。\niPhone：設定 → LINE → 位置情報\nAndroid：設定 → アプリ → LINE → 権限 → 位置情報\nそれでもダメなら、出勤画面の「上司に打刻を申請する」を押してください。押した時刻で申請されます。'],
-    ['出勤を押し忘れた', 'メニューの「その他の申請」→「打刻の申請」から、日付と正しい時刻を入れて申請してください。承認されると直ります。'],
-    ['間違えて押してしまった', '打刻や連絡を間違えたときは、管理者に伝えてください。管理者が直します。'],
+    ['出勤・退勤を押し忘れた', 'メニューの「その他の申請」→「打刻の申請」から、日付と正しい時刻を入れて申請してください。承認されると直ります。'],
+    ['出勤・退勤を間違えて押した', 'その日のうちなら取り消せます。\n出勤：もう一度「出勤」を開くと「出勤を取り消す」があります。\n退勤：LINEに届いた「退勤しました」の下の「退勤を取り消す」を押します。\n前の日の分は「その他の申請」→「打刻の申請」から直してください。'],
+    ['連絡を間違えて送った', '管理者に伝えてください。管理者が直します。'],
     ['休みの申請を取り消したい', '承認される前なら、「休み申請」の画面の下にある「申請の状況」から取り消せます。承認された後は管理者に連絡してください。'],
     ['有給があと何日あるか見たい', '「自分の記録」か「休み申請」で見られます。いつ何日消えるかも出ています。'],
     ['会社の外から出勤できない', '出勤は会社に着いてから押します。外回りの日は「連絡」→「外回り」で先に連絡し、戻ったら会社で出勤を押してください。'],
@@ -443,36 +500,36 @@
   function pageHelp() {
     setTitle('使い方');
     const dl = ME && ME.plan ? ME.plan.deadline : '';
+    const needOut = ME && ME.deptInfo && ME.deptInfo.needOut;
     const search = input('text', { placeholder: '🔍 困っていることを入力（例：有給）' });
+    function step(n, text) { return el('div', { class: 'step' }, el('span', { class: 'n' }, n), el('div', {}, text)); }
+    /** 見出しを押すと開く（同じ見出しは1回だけ） */
+    function section(icon, bg, title, sub, body) {
+      return el('details', { class: 'card help' }, el('summary', {}, el('span', { class: 'ic', style: 'background:' + bg }, icon), el('span', {}, el('b', {}, title), el('div', { class: 'muted small' }, sub))),
+        el('div', { class: 'stack small', style: 'margin-top:10px' }, body));
+    }
     const faqs = FAQ.map(function (f) { return el('details', { class: 'faq' }, el('summary', {}, f[0]), el('div', { style: 'white-space:pre-line' }, f[1])); });
     const sections = [
-      el('div', { class: 'card', id: 'start' }, el('h2', {}, '🔰 はじめに'), el('p', { class: 'small' }, '最初の出勤のとき、「LINEに位置情報の使用を許可しますか？」と出たら「アプリの使用中は許可」を選んでください。位置を確認するのは「出勤する」を押すときだけです。')),
-      el('div', { class: 'card', id: 'daily' }, el('h2', {}, '🕘 毎日の使い方'),
-        el('div', { class: 'stack small' },
-          el('div', { class: 'step' }, el('span', { class: 'n' }, '1'), el('div', {}, '会社に着いたら、メニューの「出勤」を押す')),
-          el('div', { class: 'step' }, el('span', { class: 'n' }, '2'), el('div', {}, '「打刻できます」と出たら「出勤する」を押す')),
-          el('div', { class: 'step' }, el('span', { class: 'n' }, '3'), el('div', {}, 'LINEに「✅ 出勤しました」と届けば完了')),
-          ME && ME.deptInfo && ME.deptInfo.needOut ? el('div', { class: 'step' }, el('span', { class: 'n' }, '4'), el('div', {}, '帰るときはメニューの「退勤」を押す')) : null,
-          note('info', '遅れそうなとき・外回り・今日休むときは「連絡」から' + (dl ? '（期限 ' + dl + '）' : '') + '。期限を過ぎても送れます。'))),
-      el('div', { class: 'card', id: 'leave' }, el('h2', {}, '🌴 休みと有給'), el('p', { class: 'small' }, '前もって決める休みは「休み申請」から、原則1週間前までに申請します（上司の承認が必要）。今日の休みは「連絡」→「今日休みます」（承認なし）。有給の残りと消える日は「自分の記録」でも見られます。')),
-      el('div', { class: 'card', id: 'trouble' }, el('h2', {}, '🆘 困ったとき')),
+      section('🔰', '#e6fcf5', 'はじめに', '位置情報の許可（iPhone・Android）',
+        el('p', {}, '最初の出勤のとき、「LINEに位置情報の使用を許可しますか？」と出たら「アプリの使用中は許可」を選んでください。位置を確認するのは「出勤」の画面を開いたときだけです。')),
+      section('🕘', '#e7f5ff', '毎日の使い方', '出勤・退勤・連絡（遅刻・外回り・休み）', [
+        step('1', '会社に着いたら、メニューの「出勤」を押す'),
+        step('2', '「出勤しますか？」と出たら「出勤する」を押す'),
+        step('3', 'LINEに「✅ 出勤しました」と届けば完了'),
+        needOut ? step('4', '帰るときはメニューの「退勤」→「退勤しますか？」で「退勤する」を押す') : null,
+        note('info', '遅れそうなとき・外回り・今日休むときは「連絡」から' + (dl ? '（期限 ' + dl + '）' : '') + '。送る前に「この内容でよろしいですか？」と出ます。期限を過ぎても送れます。')]),
+      section('🌴', '#f3f0ff', '休みと有給', '休み申請、有給の残りと消える日',
+        el('p', {}, '前もって決める休みは「休み申請」から、原則1週間前までに申請します（上司の承認が必要）。今日の休みは「連絡」→「今日休みます」（承認なし）。有給の残りと消える日は「自分の記録」でも見られます。')),
+      section('🆘', '#fff4e6', '困ったとき', 'よくある質問（押し忘れ・押し間違いなど）', faqs),
     ];
-    const box = el('div', { class: 'stack' }, faqs);
     search.addEventListener('input', function () {
       const q = search.value.trim();
       faqs.forEach(function (f) { const hit = !q || f.textContent.indexOf(q) >= 0; f.classList.toggle('hidden', !hit); if (q && hit) f.open = true; });
-      sections.slice(0, 3).forEach(function (s) { s.classList.toggle('hidden', !!q && s.textContent.indexOf(q) < 0); });
+      sections.forEach(function (s) { const hit = !q || s.textContent.indexOf(q) >= 0; s.classList.toggle('hidden', !hit); s.open = !!q && hit; });
     });
-    render(search,
-      el('div', { class: 'toc' },
-        tocLink('#start', '🔰', '#e6fcf5', 'はじめに', '位置情報の許可（iPhone・Android）'),
-        tocLink('#daily', '🕘', '#e7f5ff', '毎日の使い方', '出勤・退勤・連絡（遅刻・外回り・休み）'),
-        tocLink('#leave', '🌴', '#f3f0ff', '休みと有給', '休み申請、有給の残りと消える日'),
-        tocLink('#trouble', '🆘', '#fff4e6', '困ったとき', 'よくある質問')),
-      sections, box,
+    render(search, sections,
       el('div', { class: 'card', style: 'background:#1f2b36;color:#fff' }, 'それでも分からないときは、管理者にLINEか口頭で聞いてください。'));
   }
-  function tocLink(href, icon, bg, title, sub) { return el('a', { href: href }, el('span', { class: 'ic', style: 'background:' + bg }, icon), el('span', {}, el('b', {}, title), el('div', { class: 'muted' }, sub))); }
 
   /* ---------- 招待リンクから登録 ---------- */
   // 友だち追加していないと、メニューもお知らせも届かない。なので「友だち追加 → 登録」の順にする
@@ -527,7 +584,7 @@
     setTitle('承認待ち');
     render(spinner());
     let list;
-    try { list = await api('admin.approvals'); } catch (e) { return render(errorCard(e.message)); }
+    try { list = await pre('approvals', 'admin.approvals'); } catch (e) { return render(errorCard(e.message)); }
     if (!list.length) return render(card(stateLine('go', '✓', '承認待ちはありません')), closeBtn());
     render(note('info', '承認待ち ' + list.length + '件'), list.map(function (q) {
       const box = card(el('div', { class: 'row between' }, el('b', {}, q.name + '（' + q.dept + '）'), tag(q.type, 'info')),
@@ -550,7 +607,7 @@
     setTitle('確認が必要');
     render(spinner());
     let items;
-    try { items = await api('admin.confirm'); } catch (e) { return render(errorCard(e.message)); }
+    try { items = await pre('confirm', 'admin.confirm'); } catch (e) { return render(errorCard(e.message)); }
     const report = btn('報告書を今すぐ作る（前の期間）', 'grey small', function (ev) {
       busy(ev.currentTarget, async function () {
         const r = await api('admin.report', { which: 'prev' });
@@ -582,7 +639,7 @@
     setTitle('メンバー管理');
     let current = (params && params.get && params.get('t')) || 'メンバー一覧';
     let data;
-    async function load() { data = await api('admin.members'); }
+    async function load() { data = await pre('members', 'admin.members'); }
     try { render(spinner()); await load(); } catch (e) { return render(errorCard(e.message)); }
     const TABS = ['メンバー一覧', '新しく登録', '部署の設定'];
     function shell() { return tabs(TABS, current, function (t) { current = t; draw(); }); }
@@ -619,7 +676,12 @@
       const roles = ['一般', '部長', '管理者'].concat(data.isOwner || m.role === '主管理者' ? ['主管理者'] : []);
       const role = select(roles, m.role);
       const join = input('text', { value: m.join, placeholder: '2024/4/1' });
-      const parts = [field('名前', name), field('部署', dept), field('権限', role), field('入社日', join)];
+      const used = input('number', { value: m.preUsed != null ? m.preUsed : '', min: 0, step: 0.5, inputmode: 'decimal', style: 'width:7em;flex:none' });
+      const parts = [field('名前', name), field('部署', dept), field('権限', role), field('入社日', join, '有給の計算に使います'),
+        el('div', { class: 'card', style: 'background:#f6f8fa' }, el('h2', {}, '🌴 有給の最初の設定'),
+          el('p', { class: 'muted small' }, 'このシステムを使う前に使った有給の日数を入れてください（今も残っている分から使った日数）。入社日から、法律どおりにもらえる日数は自動で計算します。'),
+          field('これまでに使った有給', el('div', { class: 'row', style: 'flex-wrap:nowrap;align-items:center' }, used, el('span', { style: 'flex:none' }, '日')), '0.5日単位'),
+          el('div', { class: 'small' }, '今の残り：', el('b', {}, m.leave + '日')))];
       let hf, ht, hs, he, clear = false;
       if (data.isOwner) {
         const h = m.hours || {};
@@ -632,6 +694,10 @@
       const save = btn('保存する', 'go', function () {
         busy(save, async function () {
           const d = { id: m.id, name: name.value, dept: dept.value, role: role.value, join: join.value };
+          if (used.value !== '' && Number(used.value) !== Number(m.preUsed || 0)) {
+            if (!join.value.trim()) throw new Error('有給を計算するには、入社日を入れてください');
+            d.preUsed = used.value;
+          } else if (join.value.trim() && join.value.trim() !== (m.join || '')) d.preUsed = used.value === '' ? 0 : used.value;
           if (data.isOwner) {
             const any = hf.value || ht.value || hs.value || he.value;
             d.hours = any ? { from: hf.value, to: ht.value, start: hs.value, end: he.value } : (clear || m.hours ? null : undefined);
@@ -648,18 +714,19 @@
       const dept = select(data.depts.map(function (d) { return d.name; }), data.depts[0] ? data.depts[0].name : '');
       const role = select(['一般', '部長', '管理者'], '一般');
       const join = input('text', { placeholder: '2024/4/1' });
-      const rows = [0, 1].map(function () { return { date: input('text', { placeholder: '2025/10/1' }), days: input('number', { placeholder: '日数', min: 0, step: 0.5 }), used: input('number', { placeholder: '使った日数', min: 0, step: 0.5 }) }; });
+      const used = input('number', { placeholder: '0', min: 0, step: 0.5, inputmode: 'decimal', style: 'width:7em;flex:none' });
       const b = btn('登録して招待リンクを作る', 'go', function () {
         busy(b, async function () {
-          const grants = rows.map(function (r) { return { date: r.date.value, days: r.days.value, used: r.used.value }; }).filter(function (g) { return g.date && g.days; });
-          const r = await api('admin.member.add', { name: name.value, dept: dept.value, role: role.value, join: join.value, grants: grants });
+          if (used.value !== '' && Number(used.value) > 0 && !join.value.trim()) throw new Error('有給を計算するには、入社日を入れてください');
+          const r = await api('admin.member.add', { name: name.value, dept: dept.value, role: role.value, join: join.value, preUsed: used.value === '' ? 0 : used.value });
           await load();
           showInvite(name.value, r.url);
         });
       });
-      render(shell(), card(el('div', { class: 'stack' }, field('名前', name), field('部署', dept), field('権限', role), field('入社日', join, '有給の自動付与に使います'),
-        el('div', { class: 'card', style: 'background:#f6f8fa' }, el('h2', {}, '今残っている有給'), el('p', { class: 'muted small' }, 'いつもらった分が何日残っているかを入れます（2年で消える日の計算に使います）'),
-          rows.map(function (r) { return el('div', { class: 'row' }, r.date, r.days, r.used); })), b)));
+      render(shell(), card(el('div', { class: 'stack' }, field('名前', name), field('部署', dept), field('権限', role), field('入社日', join, '有給の計算に使います'),
+        el('div', { class: 'card', style: 'background:#f6f8fa' }, el('h2', {}, '🌴 有給の最初の設定'),
+          el('p', { class: 'muted small' }, '入社日から、法律どおりにもらえる有給を自動で計算します。このシステムを使う前に使った日数があれば入れてください（あとで「編集」からも直せます）。'),
+          field('これまでに使った有給', el('div', { class: 'row', style: 'flex-wrap:nowrap;align-items:center' }, used, el('span', { style: 'flex:none' }, '日')), '0.5日単位')), b)));
     }
 
     function showInvite(name, url) {

@@ -84,3 +84,12 @@ details.faq div { padding: 0 14px 13px; font-size: 14px; line-height: 1.7; }
 .map { width: 100%; height: 120px; border-radius: 10px; background: #e9edf1; display: block; }
 .qr { display: flex; justify-content: center; padding: 8px; background: #fff; }
 .hidden { display: none !important; }
+/* 使い方：見出しを押すと開く */
+details.help { padding: 0; }
+details.help > summary { list-style: none; display: flex; gap: 12px; align-items: center; padding: 14px; cursor: pointer; }
+details.help > summary::-webkit-details-marker { display: none; }
+details.help > summary::after { content: "＋"; margin-left: auto; color: var(--mute); font-weight: 700; }
+details.help[open] > summary::after { content: "－"; }
+details.help > summary .ic { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 21px; flex: none; }
+details.help > div { padding: 0 14px 14px; }
+details.help details.faq { background: #f6f8fa; }

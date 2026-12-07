@@ -11,7 +11,7 @@ function init(query) {
     plan: { workday: true, offReason: '', start: role === 'member' ? '10:00' : '9:00', end: role === 'member' ? '18:00' : '17:00', pmStart: role === 'member' ? '14:00' : '13:00', deadline: role === 'member' ? '9:50' : '8:50' },
     deptInfo: role === 'member' ? { needOut: false, ot: false, start: '10:00', end: '18:00', pmStart: '14:00' } : { needOut: true, ot: true, start: '9:00', end: '17:00', pmStart: '13:00' },
     todayRecord: { in: '', out: '', contacts: [] },
-    options: { purposes: ['現地案内', '契約', '物件確認', 'その他'], areas: ['吹田市', '豊中市', '大阪市北区', 'その他'], lastMinuteDays: 7, showDistance: true, leaveTypes: ['有給（1日）', '有給（午前半休）', '有給（午後半休）', '欠勤', '慶弔休暇', 'その他'] },
+    options: { lastMinuteDays: 7, showDistance: true, leaveTypes: ['有給（1日）', '有給（午前半休）', '有給（午後半休）', '欠勤', '慶弔休暇', 'その他'] },
   };
   const leave = { available: 13.5, pending: 1, grants: [{ date: '2025-10-01', days: 12, expiry: '2027-09-30', remaining: 3, daysLeft: 300 }, { date: '2026-10-01', days: 14, expiry: '2028-09-30', remaining: 10.5, daysLeft: 666 }], five: { from: '2026-10-01', to: '2027-09-30', taken: 3, need: 2 } };
   let reqs = [{ id: 'R1', type: '休み', from: '2026-12-24', to: '2026-12-24', fromText: '12/24（木）', toText: '', content: '有給（1日）', time: '', status: '承認待ち' }, { id: 'R2', type: '休み', from: '2026-11-27', to: '2026-11-27', fromText: '11/27（金）', toText: '', content: '有給（午前半休）', time: '', status: '承認' }, { id: 'R3', type: '打刻', from: '2026-12-02', to: '2026-12-02', fromText: '12/2（水）', toText: '', content: '出勤', time: '8:57', status: '承認' }];
@@ -27,12 +27,12 @@ function init(query) {
     { key: 'k4', id: 'E005', name: '小林 舞', date: '2026-11-26', dateText: '11/26（木）', code: '申請より長い残業', text: '申請より長い残業（申請30分→実際45分）', field: null },
   ];
   let members = [
-    { id: 'E001', name: '山田 太郎', dept: '管理部', role: '主管理者', join: '2019/04/01', status: '利用中', linked: true, hours: null, leave: 12 },
+    { id: 'E001', name: '山田 太郎', dept: '管理部', role: '主管理者', join: '2019/04/01', status: '利用中', linked: true, hours: null, leave: 12, preUsed: 3 },
     { id: 'E002', name: '中村 誠', dept: '営業', role: '部長', join: '2018/10/01', status: '利用中', linked: true, hours: null, leave: 20 },
     { id: 'E003', name: '佐藤 花子', dept: '営業', role: '一般', join: '2023/04/01', status: '利用中', linked: true, hours: null, leave: 13.5 },
     { id: 'E004', name: '田中 優子', dept: '管理部', role: '一般', join: '2022/05/01', status: '利用中', linked: true, hours: null, leave: 9.5 },
     { id: 'E005', name: '小林 舞', dept: '管理部', role: '一般', join: '2023/10/01', status: '利用中', linked: true, hours: { from: '2026/12/01', to: '2026/12/31', start: '10:00', end: '17:00' }, leave: 6 },
-    { id: 'E007', name: '新人 一郎', dept: '営業', role: '一般', join: '2026/12/01', status: '招待中', linked: false, hours: null, leave: 0 },
+    { id: 'E007', name: '新人 一郎', dept: '営業', role: '一般', join: '2026/12/01', status: '招待中', linked: false, hours: null, leave: 0, preUsed: 0 },
   ];
   let depts = [
     { name: '営業', off: '火・水', start: '10:00', end: '18:00', pmStart: '14:00', deadline: '9:50', needOut: false, outReminder: false, ot: false },
@@ -43,9 +43,21 @@ function init(query) {
   window.mockApi = function (action, d) {
     switch (action) {
       case 'me': return wait(me);
-      case 'location.check': return wait({ inRange: place === 'in', poor: false, distance: place === 'in' ? 40 : 310, already: null, now: '9:52', start: me.plan.start, workday: true });
+      case 'boot': return (async () => {
+        const api = window.mockApi, out = { me: await api('me') };
+        if (d.page === 'clockin' && d.lat != null) out.loc = await api('location.check', d);
+        if (d.page === 'contact' || d.page === 'leave') out.leave = await api('leave.info');
+        if (d.page === 'leave' || d.page === 'request') out.mine = await api('request.mine');
+        if (d.page === 'record') out.record = await api('record', { which: d.which || 'cur' });
+        if (d.page === 'admin-approvals') out.approvals = await api('admin.approvals');
+        if (d.page === 'admin-confirm') out.confirm = await api('admin.confirm');
+        if (d.page === 'admin-members') out.members = await api('admin.members');
+        return out;
+      })();
+      case 'location.check': return wait({ inRange: place === 'in', poor: false, distance: place === 'in' ? 40 : 310, already: place === 'done' ? '9:52' : null, now: '9:52', start: me.plan.start, workday: true });
       case 'clockin': return wait({ in: '9:52', lateMin: 0, lateType: '', delay: false, holidayWork: false, lateCount: 0 });
       case 'clockin.request': return wait({ approver: '管理者' });
+      case 'punch.undo': return wait({ which: d.which, was: '9:52' });
       case 'contact.submit': return wait({ afterDeadline: false });
       case 'leave.info': return wait(leave);
       case 'request.mine': return wait(reqs);
@@ -60,9 +72,9 @@ function init(query) {
       case 'admin.confirm': return wait(confirm);
       case 'admin.fix': case 'admin.check': confirm = confirm.filter((x) => x.key !== d.key && !(x.id === d.id && x.date === d.date && x.field === d.field)); return wait({ ok: true });
       case 'admin.members': return wait({ members: members, depts: depts, isOwner: role === 'owner' });
-      case 'admin.member.add': members = members.concat([{ id: 'E0' + (members.length + 2), name: d.name, dept: d.dept, role: d.role, join: d.join, status: '招待中', linked: false, hours: null, leave: 0 }]); return wait({ url: 'https://liff.line.me/2000000000-abc?p=invite&c=K7Q2MZP4' });
+      case 'admin.member.add': members = members.concat([{ id: 'E0' + (members.length + 2), name: d.name, dept: d.dept, role: d.role, join: d.join, status: '招待中', linked: false, hours: null, leave: 0, preUsed: Number(d.preUsed) || 0 }]); return wait({ url: 'https://liff.line.me/2000000000-abc?p=invite&c=K7Q2MZP4' });
       case 'admin.member.invite': return wait({ url: 'https://liff.line.me/2000000000-abc?p=invite&c=K7Q2MZP4' });
-      case 'admin.member.edit': members = members.map((m) => (m.id === d.id ? Object.assign({}, m, { name: d.name, dept: d.dept, role: d.role, join: d.join }, d.hours !== undefined ? { hours: d.hours ? { from: d.hours.from.replace(/-/g, '/'), to: d.hours.to.replace(/-/g, '/'), start: d.hours.start, end: d.hours.end } : null } : {}) : m)); return wait({ ok: true });
+      case 'admin.member.edit': members = members.map((m) => (m.id === d.id ? Object.assign({}, m, { name: d.name, dept: d.dept, role: d.role, join: d.join }, d.preUsed !== undefined ? { preUsed: Number(d.preUsed) } : {}, d.hours !== undefined ? { hours: d.hours ? { from: d.hours.from.replace(/-/g, '/'), to: d.hours.to.replace(/-/g, '/'), start: d.hours.start, end: d.hours.end } : null } : {}) : m)); return wait({ ok: true });
       case 'admin.member.retire': members = members.map((m) => (m.id === d.id ? Object.assign({}, m, { status: '退職' }) : m)); return wait({ ok: true });
       case 'admin.member.undo': members = members.map((m) => (m.id === d.id ? Object.assign({}, m, { status: '利用中' }) : m)); return wait({ ok: true });
       case 'admin.member.delete': members = members.filter((m) => m.id !== d.id); return wait({ ok: true });
