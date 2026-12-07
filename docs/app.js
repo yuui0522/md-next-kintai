@@ -624,52 +624,34 @@
     const url = 'https://line.me/R/ti/p/' + encodeURIComponent(OA_ID);
     try { liff.openWindow({ url: url, external: false }); } catch (e) { location.href = url; }
   }
-  function friendStep(onDone, doneLabel) {
-    const msg = el('div');
-    // 友だち追加から戻ってきたら、自動で次へ進む
-    let going = false;
-    const back = async function () {
-      if (document.visibilityState !== 'visible' || going) return;
-      if ((await isFriend()) === true) { going = true; document.removeEventListener('visibilitychange', back); await onDone(); }
-    };
-    document.addEventListener('visibilitychange', back);
-    return [
-      card(el('h2', {}, '① 友だち追加'),
-        el('p', {}, '先に「MD NEXT勤怠」を友だち追加してください。追加すると、下にメニューが出て、お知らせが届くようになります。'),
-        btn('友だち追加する', 'go', function () { openAddFriend(); })),
-      card(el('h2', {}, '② ' + doneLabel),
-        el('p', { class: 'small muted' }, '友だち追加したら、この画面に戻って押してください。'),
-        msg,
-        btn(doneLabel, 'go', function (ev) {
-          busy(ev.currentTarget, async function () {
-            if (going) return;
-            if ((await isFriend()) === false) { msg.replaceChildren(note('warn', 'まだ友だちになっていません。①の「友だち追加する」を押して、「追加」を押してください。')); return; }
-            going = true; document.removeEventListener('visibilitychange', back);
-            await onDone();
-          });
-        })),
-    ];
-  }
   async function pageInvite(code) {
     setTitle('登録');
-    render(spinner('確認しています…'));
-    // 友だちだと確かめられたときだけ、すぐ登録。それ以外は先に友だち追加をしてもらう
-    if ((await isFriend()) !== true) {
-      return render(card(stateLine('late', '!', 'あと少しで登録できます')), friendStep(function () { return acceptInvite(code); }, '登録する'));
-    }
+    // 先に登録して、そのあと友だち追加をしてもらう
     return acceptInvite(code);
   }
   async function acceptInvite(code) {
     render(spinner('登録しています…'));
     try {
       const r = await api('invite.accept', { code: code });
-      // 友だちだと確かめられないときは、最後にもう一度「友だち追加」のボタンを出す
+      // 登録のあと、友だち追加をしてもらう（友だちだと確かめられたら出さない）
       const friend = await isFriend();
-      const addBox = friend === true ? null : card(el('h2', {}, '📱 友だち追加を忘れずに'),
-        el('p', { class: 'small' }, '「MD NEXT勤怠」を友だち追加すると、トーク画面の下にメニューが出ます。まだの人は押してください。'),
-        btn('友だち追加する', 'go', function () { openAddFriend(); }));
+      let addBox = null;
+      if (friend !== true) {
+        addBox = card(el('h2', {}, '📱 最後に、友だち追加'),
+          el('p', {}, '「MD NEXT勤怠」を友だち追加してください。トーク画面の下にメニューが出て、使えるようになります。'),
+          btn('友だち追加する', 'go', function () { openAddFriend(); }));
+        // 友だち追加から戻ってきたら「できました」に変える
+        const back = async function () {
+          if (document.visibilityState !== 'visible') return;
+          if ((await isFriend()) === true) {
+            document.removeEventListener('visibilitychange', back);
+            addBox.replaceChildren(stateLine('go', '✓', '友だち追加できました'), el('p', { class: 'small muted' }, 'トーク画面を開くと、下にメニューが出ています。'));
+          }
+        };
+        document.addEventListener('visibilitychange', back);
+      }
       if (r.already) return render(card(stateLine('go', '✓', 'すでに登録されています'), el('p', {}, r.name + 'さんとして登録済みです。トーク画面を開き直すと、メニューが表示されます。')), addBox, closeBtn());
-      render(card(stateLine('go', '✓', '登録が完了しました'), el('p', {}, r.name + 'さん（' + r.dept + '）、よろしくお願いします。'), el('p', { class: 'small muted' }, 'トーク画面を開き直すと、下にメニューが表示されます。')), addBox,
+      render(card(stateLine('go', '✓', '登録が完了しました'), el('p', {}, r.name + 'さん（' + r.dept + '）、よろしくお願いします。')), addBox,
         card(el('h2', {}, '🔰 はじめに、これだけ'), el('ul', { class: 'small' }, el('li', {}, '出勤は会社に着いてから押す'), el('li', {}, '遅れるときは期限までに「連絡」'), el('li', {}, '最初の出勤で位置情報を「アプリの使用中は許可」に'))),
         btn('使い方を見る', 'grey', function () { goPage('help'); }), closeBtn());
     } catch (e) { render(errorCard(e.message)); }
