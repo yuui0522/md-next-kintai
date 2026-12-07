@@ -87,8 +87,11 @@
     try { await fn(); } catch (e) { toast(e.message || 'エラーが起きました'); } finally { button.disabled = false; button.textContent = label; }
   }
 
+  /** LINEの準備（ログイン）が終わるまで待つ */
+  let readyOk; const READY = new Promise(function (ok) { readyOk = ok; });
   async function api(action, data) {
     if (MOCK) return window.mockApi(action, data || {});
+    await READY;
     const res = await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: action, idToken: idToken, data: data || {} }) });
     const j = await res.json();
     if (!j.ok) throw new Error(j.error || 'エラーが起きました');
@@ -137,6 +140,20 @@
   function loadScript(src) { return new Promise(function (ok, ng) { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = ng; document.head.appendChild(s); }); }
 
   /* ---------- 起動 ---------- */
+  /* 前に開いたときの情報を覚えておき、次に開くときはすぐ表示する（そのあと新しい情報に入れかえる） */
+  const CACHE = 'kintai-cache-v1';
+  function readCache() { try { return JSON.parse(localStorage.getItem(CACHE) || 'null'); } catch (e) { return null; } }
+  function saveCache(c) { try { localStorage.setItem(CACHE, JSON.stringify(c)); } catch (e) { /* 保存できなくても動く */ } }
+  function jstNow() { const d = new Date(Date.now() + 9 * 3600000); return { day: d.toISOString().slice(0, 10), hm: d.getUTCHours() + ':' + String(d.getUTCMinutes()).padStart(2, '0') }; }
+  const FAST = { contact: 1, leave: 1, request: 1, help: 1 };
+
+  function showPage(page, params) {
+    if (page === 'help') return pageHelp();
+    if (!ME || !ME.registered) { setTitle('MD NEXT勤怠'); return render(card(stateLine('info', 'i', 'まだ登録されていません'), el('p', {}, '管理者から届いた「招待リンク」を開いて登録してください。'))); }
+    document.getElementById('who').textContent = ME.member.name + '（' + ME.member.dept + '）';
+    (PAGES[page] || pageRecord)(params);
+  }
+
   async function boot() {
     try {
       document.getElementById('who').textContent = '';
@@ -144,6 +161,17 @@
       const params = new URLSearchParams(PREVIEW ? (window.KINTAI_PREVIEW_QUERY || '') : location.search);
       const page = params.get('p') || 'record';
       if (MOCK && !window.mockApi) await loadScript('mock-api.js');
+      // 連絡・休み申請などは、前の情報ですぐに画面を出す（入力しているあいだに新しい情報を受け取る）
+      let early = false, touched = false;
+      const cache = MOCK ? null : readCache();
+      if (FAST[page] && cache && cache.me && cache.me.registered && cache.me.today === jstNow().day) {
+        ME = cache.me; ME.now = jstNow().hm;
+        if (cache.leave) PRE.leave = cache.leave;
+        if (cache.mine) PRE.mine = cache.mine;
+        $app.addEventListener('input', function () { touched = true; }, { once: true });
+        $app.addEventListener('click', function () { touched = true; }, { once: true });
+        showPage(page, params); early = true;
+      }
       // 出勤のときは、LINEの準備と同時に位置を取りはじめる（待ち時間を短くする）
       const gps = page === 'clockin' ? locate().then(function (p) { return { pos: p }; }, function (e) { return { err: e || {} }; }) : null;
       if (MOCK) idToken = 'mock';
@@ -152,20 +180,26 @@
         if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
         idToken = liff.getIDToken();
       }
+      readyOk();
       if (page === 'invite') return pageInvite(params.get('c'));
       // 自分の情報と、その画面のデータを1回で受け取る
       const req = { page: page, which: params.get('w') || 'cur' };
       if (gps) { PRE.gps = await gps; if (PRE.gps.pos) Object.assign(req, PRE.gps.pos); }
+      const fresh = {};
       try {
         let b;
         try { b = await api('boot', req); } catch (e) { if (!/この操作はありません/.test(e.message)) throw e; b = { me: await api('me') }; }
         ME = b.me;
-        ['loc', 'leave', 'mine', 'record', 'approvals', 'confirm', 'members'].forEach(function (k) { if (b[k] != null) PRE[k] = b[k]; });
-      } catch (e) { if (page !== 'help') throw e; }
-      if (page === 'help') return pageHelp();
-      if (!ME || !ME.registered) { setTitle('MD NEXT勤怠'); return render(card(stateLine('info', 'i', 'まだ登録されていません'), el('p', {}, '管理者から届いた「招待リンク」を開いて登録してください。'))); }
-      document.getElementById('who').textContent = ME.member.name + '（' + ME.member.dept + '）';
-      (PAGES[page] || pageRecord)(params);
+        ['loc', 'out', 'leave', 'mine', 'record', 'approvals', 'confirm', 'members'].forEach(function (k) { if (b[k] != null) fresh[k] = b[k]; });
+        if (ME && ME.registered) { const old = readCache() || {}; saveCache({ me: ME, leave: fresh.leave || old.leave, mine: fresh.mine || old.mine }); }
+      } catch (e) { if (page !== 'help' && !early) throw e; }
+      if (early) {
+        // まだ何も触っていなければ、新しい情報で出し直す
+        if (!touched) { PRE = fresh; showPage(page, params); }
+        return;
+      }
+      PRE = Object.assign(PRE, fresh);
+      showPage(page, params);
     } catch (e) {
       render(errorCard(e.message));
     }
@@ -248,6 +282,35 @@
         btn('もう一度確認', 'grey', check), requestBlock());
     }
     check();
+  }
+
+  /* ---------- 退勤 ---------- */
+  async function pageClockout() {
+    setTitle('退勤');
+    let s = PRE.out; delete PRE.out;
+    if (!s) { render(spinner()); try { s = await api('clockout.info'); } catch (e) { return render(errorCard(e.message)); } }
+    if (!s.needOut) return render(card(stateLine('info', 'i', 'この部署は退勤の打刻はありません')), closeBtn());
+    if (!s.in) return render(card(stateLine('late', '!', '今日の出勤の記録がありません'), el('p', {}, '先に「出勤」を押してください。押し忘れた日は「その他の申請」→「打刻の申請」から申請できます。')), closeBtn());
+    if (s.out) return render(card(stateLine('go', '✓', 'すでに退勤しています'), el('div', { class: 'big' }, s.out)), closeBtn(), undoOut(s.out));
+    const go = btn('退勤する', 'go', function () { busy(go, submit); });
+    render(card(el('div', { class: 'center' }, el('div', { style: 'font-size:20px;font-weight:800' }, '退勤しますか？'), el('div', { class: 'muted' }, '今の時刻'), el('div', { class: 'big' }, s.now),
+      el('div', { class: 'muted small' }, '今日の出勤 ' + s.in))), go, btn('やめる', 'grey', closeWin));
+    async function submit() {
+      const r = await api('clockout');
+      await say('退勤しました');
+      render(card(stateLine('go', '✓', r.already ? 'すでに退勤しています' : '退勤しました'), el('div', { class: 'big' }, r.out),
+        r.already ? null : el('p', {}, r.in + ' 〜 ' + r.out + '　お疲れさまでした！')), closeBtn(), undoOut(r.out));
+    }
+    function undoOut(time) {
+      const b = btn('退勤を取り消す', 'outline', function () {
+        if (!MOCK && !window.confirm(time + ' の退勤を取り消しますか？')) return;
+        busy(b, async function () {
+          await api('punch.undo', { which: '退勤' });
+          render(card(stateLine('info', '↩', '退勤を取り消しました'), el('p', {}, time + ' の退勤を取り消しました。仕事が終わったら、もう一度「退勤」を押してください。')), closeBtn());
+        });
+      });
+      return el('div', { class: 'undo' }, el('p', { class: 'muted small' }, '間違えて押したときは'), b);
+    }
   }
 
   /* ---------- 連絡 ---------- */
@@ -490,7 +553,7 @@
   const FAQ = [
     ['位置が取れない', 'スマホの設定で、LINEの位置情報を「アプリの使用中は許可」にしてください。\niPhone：設定 → LINE → 位置情報\nAndroid：設定 → アプリ → LINE → 権限 → 位置情報\nそれでもダメなら、出勤画面の「上司に打刻を申請する」を押してください。押した時刻で申請されます。'],
     ['出勤・退勤を押し忘れた', 'メニューの「その他の申請」→「打刻の申請」から、日付と正しい時刻を入れて申請してください。承認されると直ります。'],
-    ['出勤・退勤を間違えて押した', 'その日のうちなら取り消せます。\n出勤：もう一度「出勤」を開くと「出勤を取り消す」があります。\n退勤：LINEに届いた「退勤しました」の下の「退勤を取り消す」を押します。\n前の日の分は「その他の申請」→「打刻の申請」から直してください。'],
+    ['出勤・退勤を間違えて押した', 'その日のうちなら取り消せます。\n出勤：もう一度「出勤」を開くと「出勤を取り消す」があります。\n退勤：もう一度「退勤」を開くと「退勤を取り消す」があります。\n前の日の分は「その他の申請」→「打刻の申請」から直してください。'],
     ['連絡を間違えて送った', '管理者に伝えてください。管理者が直します。'],
     ['休みの申請を取り消したい', '承認される前なら、「休み申請」の画面の下にある「申請の状況」から取り消せます。承認された後は管理者に連絡してください。'],
     ['有給があと何日あるか見たい', '「自分の記録」か「休み申請」で見られます。いつ何日消えるかも出ています。'],
@@ -694,10 +757,8 @@
       const save = btn('保存する', 'go', function () {
         busy(save, async function () {
           const d = { id: m.id, name: name.value, dept: dept.value, role: role.value, join: join.value };
-          if (used.value !== '' && Number(used.value) !== Number(m.preUsed || 0)) {
-            if (!join.value.trim()) throw new Error('有給を計算するには、入社日を入れてください');
-            d.preUsed = used.value;
-          } else if (join.value.trim() && join.value.trim() !== (m.join || '')) d.preUsed = used.value === '' ? 0 : used.value;
+          if (!join.value.trim() && Number(used.value) > 0) throw new Error('有給を計算するには、入社日を入れてください');
+          if (join.value.trim()) d.preUsed = used.value;
           if (data.isOwner) {
             const any = hf.value || ht.value || hs.value || he.value;
             d.hours = any ? { from: hf.value, to: ht.value, start: hs.value, end: he.value } : (clear || m.hours ? null : undefined);
@@ -760,7 +821,7 @@
     draw();
   }
 
-  const PAGES = { clockin: pageClockin, contact: pageContact, leave: pageLeave, request: pageRequest, record: pageRecord, help: pageHelp, 'admin-approvals': pageApprovals, 'admin-confirm': pageConfirm, 'admin-members': pageMembers };
+  const PAGES = { clockin: pageClockin, clockout: pageClockout, contact: pageContact, leave: pageLeave, request: pageRequest, record: pageRecord, help: pageHelp, 'admin-approvals': pageApprovals, 'admin-confirm': pageConfirm, 'admin-members': pageMembers };
   window.KINTAI_BOOT = boot;
   boot();
 })();
