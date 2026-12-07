@@ -639,6 +639,7 @@
       if (friend !== true) {
         addBox = card(el('h2', {}, '📱 最後に、友だち追加'),
           el('p', {}, '「MD NEXT勤怠」を友だち追加してください。トーク画面の下にメニューが出て、使えるようになります。'),
+          el('p', { class: 'small muted' }, '友だち追加の画面が自動で開きます。開かないときは下のボタンを押してください。'),
           btn('友だち追加する', 'go', function () { openAddFriend(); }));
         // 友だち追加から戻ってきたら「できました」に変える
         const back = async function () {
@@ -649,6 +650,8 @@
           }
         };
         document.addEventListener('visibilitychange', back);
+        // 登録できたら、そのまま友だち追加の画面を開く（開かなかったときはボタンで）
+        setTimeout(function () { try { openAddFriend(); } catch (e) { /* ボタンで追加できる */ } }, 1200);
       }
       if (r.already) return render(card(stateLine('go', '✓', 'すでに登録されています'), el('p', {}, r.name + 'さんとして登録済みです。トーク画面を開き直すと、メニューが表示されます。')), addBox, closeBtn());
       render(card(stateLine('go', '✓', '登録が完了しました'), el('p', {}, r.name + 'さん（' + r.dept + '）、よろしくお願いします。')), addBox,
