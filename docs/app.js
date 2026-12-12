@@ -148,7 +148,7 @@
   function forget(key, done) { const c = readCache(); if (c && Array.isArray(c[key])) { c[key] = c[key].filter(function (x) { return !done(x); }); saveCache(c); } }
   function jstNow() { const d = new Date(Date.now() + 9 * 3600000); return { day: d.toISOString().slice(0, 10), hm: d.getUTCHours() + ':' + String(d.getUTCMinutes()).padStart(2, '0') }; }
   const FAST = { clockin: 1, clockout: 1, contact: 1, leave: 1, request: 1, help: 1, 'admin-approvals': 1, 'admin-confirm': 1, 'admin-members': 1 };
-  const KEEP = ['leave', 'mine', 'approvals', 'confirm', 'members']; // 覚えておく画面のデータ
+  const KEEP = ['leave', 'mine', 'contacts', 'approvals', 'confirm', 'members']; // 覚えておく画面のデータ
   let GPS = null; // 出勤の位置 { at, p: Promise }
 
   function showPage(page, params) {
@@ -192,7 +192,7 @@
         let b;
         try { b = await api('boot', req); } catch (e) { if (!/この操作はありません/.test(e.message)) throw e; b = { me: await api('me') }; }
         ME = b.me;
-        ['today', 'out', 'leave', 'mine', 'record', 'approvals', 'confirm', 'members'].forEach(function (k) { if (b[k] != null) fresh[k] = b[k]; });
+        ['today', 'out', 'leave', 'mine', 'contacts', 'record', 'approvals', 'confirm', 'members'].forEach(function (k) { if (b[k] != null) fresh[k] = b[k]; });
         if (ME && ME.registered) {
           const old = readCache() || {}, c = { me: ME };
           KEEP.forEach(function (k) { c[k] = fresh[k] != null ? fresh[k] : old[k]; });
@@ -337,6 +337,26 @@
     let current = TABS.indexOf(params.get('t')) >= 0 ? params.get('t') : TABS[0];
     let leave = null;
     pre('leave', 'leave.info').then(function (l) { leave = l; }).catch(function () {});
+    // 送った連絡（間違えたときに取り消せる）。入力中の内容は消さずに、この欄だけ入れ替える
+    const sentBox = el('div', {});
+    function fillSent(list) {
+      sentBox.innerHTML = '';
+      if (!list || !list.length) return;
+      sentBox.appendChild(card(el('h2', {}, '送った連絡'), el('p', { class: 'muted small' }, '間違えたときは「取り消す」を押して、正しい内容で送り直してください。'),
+        el('div', { class: 'list' }, list.map(function (c) {
+          const x = c.canCancel ? btn('取り消す', 'grey small', function (ev) {
+            if (!MOCK && !window.confirm(c.dateText + ' の「' + c.type + '」の連絡を取り消しますか？')) return;
+            busy(ev.currentTarget, async function () {
+              await api('contact.cancel', { id: c.id });
+              forget('contacts', function (y) { return y.id === c.id; });
+              toast('取り消しました');
+              fillSent(await api('contact.mine'));
+            });
+          }) : el('p', { class: 'muted small' }, '早退の取り消しは管理者に伝えてください');
+          return el('div', { class: 'item' }, el('div', { class: 'row between' }, el('span', { class: 't' }, c.dateText), tag(c.type, 'grey')), el('div', { class: 'small' }, c.text), x);
+        }))));
+    }
+    pre('contacts', 'contact.mine').then(fillSent).catch(function () {});
     function deadlineNote() {
       if (!ME.plan.workday) return note('info', '今日はお休みの日です（' + ME.plan.offReason + '）');
       const late = hm(ME.now) > hm(ME.plan.deadline);
@@ -344,11 +364,12 @@
     }
     function draw() {
       const form = ({ '遅刻・遅延': formLate, '外回り': formOutside, '今日休みます': formAbsent, '早退します': formEarly })[current]();
-      render(tabs(TABS, current, function (t) { current = t; draw(); }), current === '早退します' ? null : deadlineNote(), form);
+      render(tabs(TABS, current, function (t) { current = t; draw(); }), current === '早退します' ? null : deadlineNote(), form, sentBox);
     }
     function done(text, extra) {
       say('連絡しました');
-      render(card(stateLine('go', '✓', '連絡しました'), el('p', {}, text), extra || null), closeBtn());
+      forget('contacts', function () { return true; }); // 次に開いたとき、新しい一覧を受け取る
+      render(card(stateLine('go', '✓', '連絡しました'), el('p', {}, text), extra || null, el('p', { class: 'muted small' }, '間違えたときは、もう一度「連絡」を開くと取り消せます。')), closeBtn());
     }
     function formLate() {
       const reason = radios('reason', ['電車・バスの遅延', '車の渋滞', '寝坊・体調・私用など'], '');
@@ -571,7 +592,7 @@
     ['位置が取れない', 'スマホの設定で、LINEの位置情報を「アプリの使用中は許可」にしてください。\niPhone：設定 → LINE → 位置情報\nAndroid：設定 → アプリ → LINE → 権限 → 位置情報\nそれでもダメなら、出勤画面の「上司に打刻を申請する」を押してください。押した時刻で申請されます。'],
     ['出勤・退勤を押し忘れた', 'メニューの「その他の申請」→「打刻の申請」から、日付と正しい時刻を入れて申請してください。承認されると直ります。'],
     ['出勤・退勤を間違えて押した', 'その日のうちなら取り消せます。\n出勤：もう一度「出勤」を開くと「出勤を取り消す」があります。\n退勤：もう一度「退勤」を開くと「退勤を取り消す」があります。\n前の日の分は「その他の申請」→「打刻の申請」から直してください。'],
-    ['連絡を間違えて送った', '管理者に伝えてください。管理者が直します。'],
+    ['連絡を間違えて送った', 'もう一度「連絡」を開くと、下に「送った連絡」が出ます。「取り消す」を押してから、正しい内容で送り直してください（今日から先の分だけ）。\n前の日の分と早退は、管理者に伝えてください。'],
     ['休みの申請を取り消したい', '承認される前なら、「休み申請」の画面の下にある「申請の状況」から取り消せます。承認された後は管理者に連絡してください。'],
     ['有給があと何日あるか見たい', '「自分の記録」か「休み申請」で見られます。いつ何日消えるかも出ています。'],
     ['会社の外から出勤できない', '出勤は会社に着いてから押します。外回りの日は「連絡」→「外回り」で先に連絡し、戻ったら会社で出勤を押してください。'],

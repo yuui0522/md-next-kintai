@@ -14,6 +14,7 @@ function init(query) {
     options: { lastMinuteDays: 7, showDistance: true, leaveTypes: ['有給（1日）', '有給（午前半休）', '有給（午後半休）', '欠勤', '慶弔休暇', 'その他'] },
   };
   const leave = { available: 13.5, pending: 1, grants: [{ date: '2025-10-01', days: 12, expiry: '2027-09-30', remaining: 3, daysLeft: 300 }, { date: '2026-10-01', days: 14, expiry: '2028-09-30', remaining: 10.5, daysLeft: 666 }], five: { from: '2026-10-01', to: '2027-09-30', taken: 3, need: 2 } };
+  let contacts = [{ id: 'C1', date: '2026-12-15', dateText: '12/15（火）', type: '外回り', text: '〇〇様・現地案内・吹田市・13:00戻り', canCancel: true }];
   let reqs = [{ id: 'R1', type: '休み', from: '2026-12-24', to: '2026-12-24', fromText: '12/24（木）', toText: '', content: '有給（1日）', time: '', status: '承認待ち' }, { id: 'R2', type: '休み', from: '2026-11-27', to: '2026-11-27', fromText: '11/27（金）', toText: '', content: '有給（午前半休）', time: '', status: '承認' }, { id: 'R3', type: '打刻', from: '2026-12-02', to: '2026-12-02', fromText: '12/2（水）', toText: '', content: '出勤', time: '8:57', status: '承認' }];
   let approvals = [
     { id: 'A1', type: '休み', name: '小林 舞', dept: '管理部', fromText: '12/18（金）', toText: '', content: '有給（1日）', reason: '私用', last: false, leftDays: 6 },
@@ -48,6 +49,7 @@ function init(query) {
         if (d.page === 'clockin') out.today = { needOut: true, in: place === 'done' ? '9:52' : '', out: '', now: '9:52' };
         if (d.page === 'clockout') out.out = await api('clockout.info');
         if (d.page === 'contact' || d.page === 'leave') out.leave = await api('leave.info');
+        if (d.page === 'contact') out.contacts = await api('contact.mine');
         if (d.page === 'leave' || d.page === 'request') out.mine = await api('request.mine');
         if (d.page === 'record') out.record = await api('record', { which: d.which || 'cur' });
         if (d.page === 'admin-approvals') out.approvals = await api('admin.approvals');
@@ -62,6 +64,8 @@ function init(query) {
       case 'clockout': return wait({ in: '8:55', out: '17:32', otMin: 0 });
       case 'punch.undo': return wait({ which: d.which, was: '9:52' });
       case 'contact.submit': return wait({ afterDeadline: false });
+      case 'contact.mine': return wait(contacts);
+      case 'contact.cancel': contacts = contacts.filter((c) => c.id !== d.id); return wait({ ok: true });
       case 'leave.info': return wait(leave);
       case 'request.mine': return wait(reqs);
       case 'request.submit': return wait({ id: 'R9', approver: d.type === '休み' && role === 'member' ? '中村 誠' : '管理者', summary: d.type === '休み' ? d.kind + '\n' + d.from : d.type + ' ' + (d.date || '') });
