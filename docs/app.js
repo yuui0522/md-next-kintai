@@ -372,18 +372,20 @@
       render(card(stateLine('go', '✓', '連絡しました'), el('p', {}, text), extra || null, el('p', { class: 'muted small' }, '間違えたときは、もう一度「連絡」を開くと取り消せます。')), closeBtn());
     }
     function formLate() {
+      const day = radios('day', [{ value: ME.today, label: '今日' }, { value: ME.tomorrow, label: '明日（' + slash(ME.tomorrow).slice(5) + '）' }], ME.today, true);
       const reason = radios('reason', ['電車・バスの遅延', '車の渋滞', '寝坊・体調・私用など'], '');
       const detail = input('text', { placeholder: '例：寝坊、通院など（なくてもOK）' });
-      const st = hm(ME.plan.start) || 600;
+      const st = hm(ME.plan.start) || hm(ME.deptInfo.start) || 600;
       const eta = select(times(st, st + 180, 5), times(st + 15, st + 15, 5)[0]);
       const b = btn('確認へ進む', 'go', checked(function () {
         if (!reason.value()) throw new Error('理由を選んでください');
-        confirmSend([['連絡', '遅刻・遅延'], ['理由', reason.value()], ['詳しい内容', detail.value.trim()], ['到着予定', eta.value]], async function () {
-          const r = await api('contact.submit', { type: '遅刻・遅延', reason: reason.value(), detail: detail.value, eta: eta.value });
-          done((reason.value() === '寝坊・体調・私用など' ? '遅刻' : '遅延（' + reason.value() + '）') + '・' + eta.value + '着予定', r.afterDeadline ? note('late', '期限を過ぎていましたが、連絡ありとして記録しました') : null);
+        const tmr = day.value() === ME.tomorrow;
+        confirmSend([['連絡', '遅刻・遅延'], ['日にち', tmr ? '明日（' + slash(ME.tomorrow) + '）' : '今日'], ['理由', reason.value()], ['詳しい内容', detail.value.trim()], ['到着予定', eta.value]], async function () {
+          const r = await api('contact.submit', { type: '遅刻・遅延', date: day.value(), reason: reason.value(), detail: detail.value, eta: eta.value });
+          done((tmr ? '明日 ' : '') + (reason.value() === '寝坊・体調・私用など' ? '遅刻' : '遅延（' + reason.value() + '）') + '・' + eta.value + '着予定', r.afterDeadline ? note('late', '期限を過ぎていましたが、連絡ありとして記録しました') : null);
         });
       }));
-      return card(el('div', { class: 'stack' }, field('理由', reason), field('理由の詳しい内容', detail, 'なくてもOK'), field('到着予定', eta), b));
+      return card(el('div', { class: 'stack' }, field('日にち', day, '前の日から送れます'), field('理由', reason), field('理由の詳しい内容', detail, 'なくてもOK'), field('到着予定', eta), b));
     }
     function formOutside() {
       const ahead = new Date(Date.parse(ME.today) + 60 * 86400000).toISOString().slice(0, 10);
