@@ -448,11 +448,14 @@
           el('div', { class: 'small', style: g.daysLeft <= 90 && g.remaining > 0 ? 'color:#c92a2a;font-weight:700' : 'color:#5d6773' }, (g.daysLeft <= 90 && g.remaining > 0 ? '⚠️ ' : '') + slash(g.expiry) + 'に消えます（あと' + g.daysLeft + '日）'));
       })),
       info.five ? note(info.five.need > 0 ? 'late' : 'ok', '今年の取得 ' + info.five.taken + '日／5日' + (info.five.need > 0 ? '（あと' + info.five.need + '日・期限 ' + slash(info.five.to) + '）' : '（達成）')) : null);
-    const furiCard = furi.available > 0 || furi.pending > 0 ? card(el('h2', {}, '振替休日の残り'), el('div', { class: 'row between' }, el('div', { class: 'big' }, furi.available + '日'), furi.pending ? tag('うち申請中 ' + furi.pending + '日', 'wait') : null),
+    const furiLeft = furi.available - furi.pending; // まだ申請していない振替休日
+    const furiCard = furi.available > 0 || furi.pending > 0 ? card(el('h2', {}, '🔔 休日出勤した分が残っています'),
+      el('div', { class: 'row between' }, el('div', { class: 'big' }, '振替休日 ' + furi.available + '日'), furi.pending ? tag('うち申請中 ' + furi.pending + '日', 'wait') : null),
       el('div', { class: 'list' }, furi.items.map(function (g) {
         return el('div', { class: 'item' }, el('div', { class: 'small' }, slash(g.date) + 'の休日出勤の分　残り ', el('b', {}, g.remaining + '日')),
           el('div', { class: 'small', style: g.daysLeft <= 14 ? 'color:#c92a2a;font-weight:700' : 'color:#5d6773' }, (g.daysLeft <= 14 ? '⚠️ ' : '') + slash(g.expiry) + 'まで使えます（あと' + g.daysLeft + '日）'));
-      }))) : null;
+      })),
+      furiLeft > 0 ? note('info', '休むときは、有給より先に振替休日から使います。') : null) : null;
 
     const pm = ME.deptInfo.pmStart || '14:00';
     const from = input('date', { min: ME.today, value: '' });
@@ -465,18 +468,22 @@
     const detail = input('text', { placeholder: 'その他の理由', class: 'hidden' });
     const todayNote = note('info', '今日の休みは「体調不良」のときだけ、承認なしですぐ決まります。私用などは前もって申請してください。');
     const lastNote = note('late', '⚠️ ' + ME.options.lastMinuteDays + '日前を過ぎた直前の申請です。');
+    const furiNote = note('info', '振替休日が残っているので、振替休日から使います（なくなったら有給・欠勤も選べます）。');
     let kind = null, reason = null;
     function isToday() { return from.value === ME.today; }
     function build() {
       const today = isToday(), half = range.value() !== '1日';
       const keepK = kind ? kind.value() : '', keepR = reason ? reason.value() : '';
-      const ks = [{ value: '有給', label: '有給を使う（残り' + info.available + '日）' }, { value: '欠勤', label: '欠勤（有給を使わない）' }];
-      if (furi.available > 0) ks.push({ value: '振替', label: '振替休日（残り' + furi.available + '日）' });
+      // 振替休日が足りるあいだは、有給・欠勤より先に振替休日を使う
+      const furiOnly = furiLeft >= (half ? 0.5 : 1);
+      const ks = furiOnly ? [{ value: '振替', label: '振替休日（残り' + furiLeft + '日）' }]
+        : [{ value: '有給', label: '有給を使う（残り' + info.available + '日）' }, { value: '欠勤', label: '欠勤（有給を使わない）' }].concat(furiLeft > 0 ? [{ value: '振替', label: '振替休日（残り' + furiLeft + '日）' }] : []);
       if (!today && !half) ks.push({ value: '慶弔', label: '慶弔休暇' }, { value: 'その他', label: 'その他' });
-      kind = radios('kind', ks, ks.some(function (k) { return k.value === keepK; }) ? keepK : '');
+      kind = radios('kind', ks, ks.some(function (k) { return k.value === keepK; }) ? keepK : furiOnly ? '振替' : '');
+      furiNote.classList.toggle('hidden', !furiOnly);
       kind.onChange(function () { other.classList.toggle('hidden', kind.value() !== 'その他'); if (kind.value() === 'その他') other.focus(); });
       other.classList.toggle('hidden', kind.value() !== 'その他');
-      kindBox.replaceChildren(kind, other);
+      kindBox.replaceChildren(furiNote, kind, other);
       const rs = today ? ['体調不良'] : ['体調不良', '私用', 'その他'];
       reason = radios('reason', rs, today ? '体調不良' : (rs.indexOf(keepR) >= 0 ? keepR : ''), false);
       reason.onChange(function () { detail.classList.toggle('hidden', reason.value() !== 'その他'); });
@@ -537,7 +544,7 @@
       return el('div', { class: 'item' }, el('div', { class: 'row between' }, el('span', { class: 't' }, q.fromText + (q.toText ? '〜' + q.toText : '')), statusTag(q.status)), el('div', { class: 'small' }, q.content), c);
     }));
     const list = card(el('h2', {}, '申請の状況'), rows.length ? el('div', { class: 'list' }, rows) : el('p', { class: 'muted' }, 'まだ申請はありません'));
-    render(bal, furiCard, form, list);
+    render(furiCard, bal, form, list);
   }
 
   /* ---------- その他の申請（打刻・休日出勤・残業） ---------- */
