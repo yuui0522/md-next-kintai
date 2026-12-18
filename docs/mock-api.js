@@ -6,6 +6,7 @@ function init(query) {
   const place = params.get('place') || 'in';
   const me = {
     registered: true,
+    remote: params.get('remote') === '1',
     member: { id: 'E001', name: role === 'member' ? '佐藤 花子' : '山田 太郎', dept: role === 'member' ? '営業' : '管理部', role: role === 'member' ? '一般' : '主管理者', isAdmin: role !== 'member', isOwner: role === 'owner', approver: role !== 'member' },
     today: '2026-12-04', todayText: '12/4（金）', tomorrow: '2026-12-05', now: '9:52',
     plan: { workday: true, offReason: '', start: role === 'member' ? '10:00' : '9:00', end: role === 'member' ? '18:00' : '17:00', pmStart: role === 'member' ? '14:00' : '13:00', deadline: role === 'member' ? '9:50' : '8:50' },

@@ -336,7 +336,7 @@
   /* ---------- 連絡 ---------- */
   function pageContact(params) {
     setTitle('連絡');
-    const TABS = ['遅刻・遅延', '外回り', '早退します'];
+    const TABS = ['遅刻・遅延', '外回り', '早退します'].concat(ME.remote ? ['時間をずらす'] : []);
     let current = TABS.indexOf(params.get('t')) >= 0 ? params.get('t') : TABS[0];
     let leave = null;
     pre('leave', 'leave.info').then(function (l) { leave = l; }).catch(function () {});
@@ -366,8 +366,8 @@
       return note(late ? 'late' : 'info', late ? '⏰ 連絡の期限（' + ME.plan.deadline + '）を過ぎています。送ることはできます（連絡ありとして記録します）' : '⏰ 連絡は ' + ME.plan.deadline + ' までにお願いします');
     }
     function draw() {
-      const form = ({ '遅刻・遅延': formLate, '外回り': formOutside, '早退します': formEarly })[current]();
-      render(tabs(TABS, current, function (t) { current = t; draw(); }), current === '早退します' ? null : deadlineNote(), form, sentBox);
+      const form = ({ '遅刻・遅延': formLate, '外回り': formOutside, '早退します': formEarly, '時間をずらす': formShift })[current]();
+      render(tabs(TABS, current, function (t) { current = t; draw(); }), current === '早退します' || current === '時間をずらす' ? null : deadlineNote(), form, sentBox);
     }
     function done(text, extra) {
       say('連絡しました');
@@ -389,6 +389,27 @@
         });
       }));
       return card(el('div', { class: 'stack' }, field('日にち', day, '前の日から送れます'), field('理由', reason), field('理由の詳しい内容', detail, 'なくてもOK'), field('到着予定', eta), b));
+    }
+    /** 在宅の人だけ：その日の働く時間をずらす（遅刻にならない） */
+    function formShift() {
+      const ahead = new Date(Date.parse(ME.today) + 60 * 86400000).toISOString().slice(0, 10);
+      const day = input('date', { min: ME.today, max: ahead, value: ME.today });
+      const st = hm(ME.deptInfo.start) || 9 * 60, en = hm(ME.deptInfo.end) || 18 * 60;
+      const s = select(times(6 * 60, 22 * 60, 15), times(st, st, 15)[0]);
+      const e = select(times(6 * 60 + 15, 23 * 60 + 45, 15), times(en, en, 15)[0]);
+      const detail = input('text', { placeholder: '例：通院（なくてもOK）' });
+      const b = btn('確認へ進む', 'go', checked(function () {
+        if (!day.value) throw new Error('日にちを選んでください');
+        if (hm(e.value) <= hm(s.value)) throw new Error('終わる時刻は、始める時刻より後にしてください');
+        confirmSend([['連絡', '時間をずらす'], ['日にち', slash(day.value)], ['働く時間', s.value + ' 〜 ' + e.value], ['理由', detail.value.trim()]], async function () {
+          await api('contact.submit', { type: '時間をずらす', date: day.value, start: s.value, end: e.value, detail: detail.value.trim() });
+          const when = day.value === ME.today ? '今日' : slash(day.value).slice(5);
+          done(when + 'は ' + s.value + '〜' + e.value + ' で働きます', note('info', 'この日だけ、この時間が始業・終業になります。遅刻にはなりません。'));
+        });
+      }));
+      return card(el('div', { class: 'stack' },
+        el('div', { class: 'note info' }, el('b', {}, '働く時間をずらすとき'), el('div', { class: 'small' }, '病院などで、その日だけ働く時間を変えるときに送ってください。いつもは ' + (ME.deptInfo.start || '') + '〜' + (ME.deptInfo.end || '') + ' です。')),
+        field('日にち', day, '先の日も選べます'), el('div', { class: 'row' }, field('始める', s), el('span', {}, '〜'), field('終わる', e)), field('理由', detail, 'なくてもOK'), b));
     }
     function formOutside() {
       const ahead = new Date(Date.parse(ME.today) + 60 * 86400000).toISOString().slice(0, 10);
