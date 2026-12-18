@@ -176,7 +176,7 @@
         PRE.early = true; showPage(page, params); delete PRE.early; early = true;
       }
       // 出勤のときは、LINEの準備と同時に位置を取りはじめる（待ち時間を短くする）
-      if (page === 'clockin' && !GPS) GPS = { at: Date.now(), p: locate().then(function (p) { return { pos: p }; }, function (e) { return { err: e || {} }; }) };
+      if (page === 'clockin' && !GPS && !(cache && cache.me && cache.me.remote)) GPS = { at: Date.now(), p: locate().then(function (p) { return { pos: p }; }, function (e) { return { err: e || {} }; }) };
       if (MOCK) idToken = 'mock';
       else {
         await liff.init({ liffId: CFG.LIFF_ID });
@@ -231,12 +231,12 @@
       return GPS.p;
     }
     function check() {
-      freshGps();
+      if (!ME.remote) freshGps();
       const t = PRE.today; delete PRE.today;
       if (t && t.in) return render(card(stateLine('go', '✓', 'すでに出勤しています'), el('div', { class: 'big' }, t.in)), closeBtn(), undoBlock(t.in));
       const go = btn('出勤する', 'go', function () { busy(go, submit); });
       render(card(el('div', { class: 'center' }, el('div', { style: 'font-size:20px;font-weight:800' }, '出勤しますか？'), el('div', { class: 'muted' }, '今の時刻'), el('div', { class: 'big' }, (t && t.now) || jstNow().hm))),
-        go, btn('やめる', 'grey', closeWin), el('p', { class: 'muted small' }, '「出勤する」を押したときに、会社にいるか確認します。'));
+        go, btn('やめる', 'grey', closeWin), el('p', { class: 'muted small' }, ME.remote ? '在宅なので、位置の確認はありません。' : '「出勤する」を押したときに、会社にいるか確認します。'));
     }
     function outside() {
       render(card(stateLine('warn', '✕', 'まだ打刻できません'), mapPic(false), el('p', {}, '会社に着いてから押してください。')),
@@ -248,9 +248,12 @@
         btn('もう一度ためす', 'grey', function () { GPS = null; check(); }), requestBlock());
     }
     async function submit() {
-      const g = await freshGps();
-      if (g.err) { GPS = null; return failed(g.err.code === 1); }
-      pos = g.pos;
+      if (ME.remote) pos = {};
+      else {
+        const g = await freshGps();
+        if (g.err) { GPS = null; return failed(g.err.code === 1); }
+        pos = g.pos;
+      }
       let r;
       try { r = await api('clockin', pos); } catch (e) {
         GPS = null;
