@@ -54,7 +54,7 @@ function init(query) {
         if (d.page === 'clockout') out.out = await api('clockout.info');
         if (d.page === 'contact' || d.page === 'leave') out.leave = await api('leave.info');
         if (d.page === 'contact' || d.page === 'leave') out.contacts = await api('contact.mine');
-        if (d.page === 'contact' && me.remote) out.makeup = await api('makeup.info');
+        if ((d.page === 'contact' || d.page === 'leave') && me.remote) out.makeup = await api('makeup.info');
         if (d.page === 'leave' || d.page === 'request') out.mine = await api('request.mine');
         if (d.page === 'record') out.record = await api('record', { which: d.which || 'cur' });
         if (d.page === 'admin-approvals') out.approvals = await api('admin.approvals');

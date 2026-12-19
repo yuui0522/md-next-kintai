@@ -550,8 +550,85 @@
   }
 
   /* ---------- 休み申請（今日の体調不良もここから） ---------- */
+  /** 在宅の人の休み申請：休む時間を選ぶ（その時間が「あとで働く時間」に足される） */
+  async function pageLeaveRemote() {
+    render(spinner());
+    let mine = [], sent = [], mk = null;
+    try { mine = ((await pre('mine', 'request.mine')) || []).filter(function (q) { return q.type === '休み（時間）' || q.type === '休み'; }); } catch (e) { return render(errorCard(e.message)); }
+    try { sent = ((await pre('contacts', 'contact.mine')) || []).filter(function (c) { return /^休み /.test(c.text); }); } catch (e) { /* 一覧なしで続ける */ }
+    try { mk = await pre('makeup', 'makeup.info'); } catch (e) { /* 残りが取れなくても申請はできる */ }
+    const ahead = new Date(Date.parse(ME.today) + 60 * 86400000).toISOString().slice(0, 10);
+    const st = hm(ME.deptInfo.start) || 9 * 60, en = hm(ME.deptInfo.end) || 17 * 60;
+    const day = input('date', { min: ME.today, max: ahead, value: ME.today });
+    const s = select(times(6 * 60, 23 * 60 + 30, 15), times(st, st, 15)[0]);
+    const e = select(times(6 * 60 + 15, 23 * 60 + 45, 15), times(en, en, 15)[0]);
+    const reasonBox = el('div', {}), detail = input('text', { placeholder: 'その他の理由', class: 'hidden' });
+    const todayNote = el('div', {});
+    let reason = null;
+    function dur(min) { const h = Math.floor(min / 60), m = min % 60; return (h ? h + '時間' : '') + (m || !h ? m + '分' : ''); }
+    // 昼休み（12:00〜13:00）にかかった分は、働く時間に足さない
+    function owed(a, b) { return Math.max(0, (b - a) - Math.max(0, Math.min(b, 13 * 60) - Math.max(a, 12 * 60))); }
+    const owedText = el('p', { class: 'small' });
+    function build() {
+      const today = day.value === ME.today, keep = reason ? reason.value() : '';
+      const rs = today ? ['体調不良'] : ['体調不良', '私用', 'その他'];
+      reason = radios('reason', rs, today ? '体調不良' : rs.indexOf(keep) >= 0 ? keep : '');
+      reason.onChange(function () { detail.classList.toggle('hidden', reason.value() !== 'その他'); });
+      detail.classList.toggle('hidden', reason.value() !== 'その他');
+      reasonBox.replaceChildren(reason, detail);
+      todayNote.replaceChildren(today ? note('info', '今日の休みは「体調不良」のときだけ、承認なしですぐ決まります。私用などは前もって申請してください。') : note('info', '前もって休むときは、和田さんの承認が必要です。承認されたら「あとで働く時間」に足されます。'));
+      calc();
+    }
+    function calc() { const a = hm(s.value), b = hm(e.value); owedText.textContent = b > a ? 'あとで働く時間に足される分：' + dur(owed(a, b)) + (a < 13 * 60 && b > 12 * 60 ? '（昼休みの分は引いています）' : '') : ''; }
+    day.addEventListener('change', build); s.addEventListener('change', calc); e.addEventListener('change', calc);
+    build();
+    const b = btn('確認へ進む', 'go', checked(function () {
+      if (!day.value) throw new Error('休む日を選んでください');
+      const a = hm(s.value), z = hm(e.value);
+      if (z <= a) throw new Error('終わりの時刻は、始まりより後にしてください');
+      if (!reason.value()) throw new Error('理由を選んでください');
+      if (reason.value() === 'その他' && !detail.value.trim()) throw new Error('理由を書いてください');
+      const why = reason.value() === 'その他' ? detail.value.trim() : reason.value();
+      const today = day.value === ME.today;
+      confirmSend([['休む日', today ? '今日（' + slash(ME.today) + '）' : slash(day.value)], ['休む時間', s.value + ' 〜 ' + e.value], ['あとで働く時間', dur(owed(a, z))], ['理由', why]], async function () {
+        if (today) {
+          const r = await api('contact.submit', { type: '中抜け', leave: true, date: ME.today, start: s.value, end: e.value, detail: why });
+          forget('contacts', function () { return true; });
+          if (r.makeup) PRE.makeup = r.makeup;
+          await say('今日の休みを送りました');
+          render(card(stateLine('go', '✓', '今日の休みを送りました'), el('p', {}, s.value + '〜' + e.value + '・' + why), note('ok', '承認なしで決まりました。お大事にしてください。'),
+            r.makeup ? note('info', 'あとで働く時間：' + r.makeup.leftText + '（期限 ' + slash(r.makeup.deadline) + '）') : null,
+            el('p', { class: 'muted small' }, '間違えたときは、もう一度「休み申請」を開くと取り消せます。')), closeBtn());
+          return;
+        }
+        const r = await api('request.submit', { type: '休み（時間）', date: day.value, start: s.value, end: e.value, reason: why });
+        forget('mine', function () { return true; });
+        await say('申請しました');
+        render(card(stateLine('go', '✓', '申請しました'), el('p', {}, r.summary), el('p', { class: 'muted small' }, '承認者：' + r.approver + '。結果はLINEでお知らせします。')), btn('申請の一覧を見る', 'grey', function () { pageLeave(); }), closeBtn());
+      }, today ? '今日の休みを送りますか？' : 'この内容で申請しますか？');
+    }));
+    const top = card(el('h2', {}, 'あとで働く時間（今の残り）'),
+      mk ? el('div', { class: 'big' + (mk.left > 0 ? '' : ' muted') }, mk.left > 0 ? mk.leftText : '0分') : null,
+      mk && mk.left > 0 && mk.deadline ? el('p', { class: 'muted small' }, '期限：' + slash(mk.deadline) + '（次の月の締めまで）') : null,
+      el('p', { class: 'muted small' }, '休んだ時間はここに足されます。土日や夜などに働いたら「連絡」→「あとで働いた」で送ってください。'));
+    const form = card(el('h2', {}, '休みを申請する'), el('div', { class: 'stack' },
+      field('休む日', day, '今日も選べます'), todayNote,
+      el('div', { class: 'row' }, field('始まり', s), el('span', {}, '〜'), field('終わり', e)), owedText,
+      field('理由', reasonBox), b));
+    const rows = sent.map(function (c) {
+      const x = c.canCancel ? btn('取り消す', 'grey small', function (ev) { busy(ev.currentTarget, async function () { await api('contact.cancel', { id: c.id }); forget('contacts', function (y) { return y.id === c.id; }); toast('取り消しました'); pageLeave(); }); }) : null;
+      return el('div', { class: 'item' }, el('div', { class: 'row between' }, el('span', { class: 't' }, c.dateText), tag('今日の休み', 'ok')), el('div', { class: 'small' }, c.text.replace(/^休み /, '')), x);
+    }).concat(mine.map(function (q) {
+      const c = q.status === '承認待ち' ? btn('取り消す', 'grey small', function (ev) { busy(ev.currentTarget, async function () { await api('request.cancel', { id: q.id }); forget('mine', function (x) { return x.id === q.id; }); toast('取り消しました'); pageLeave(); }); }) : null;
+      return el('div', { class: 'item' }, el('div', { class: 'row between' }, el('span', { class: 't' }, q.fromText), statusTag(q.status)), el('div', { class: 'small' }, q.type === '休み（時間）' ? q.content.replace('-', '〜') : q.content), c);
+    }));
+    const list = card(el('h2', {}, '申請の状況'), rows.length ? el('div', { class: 'list' }, rows) : el('p', { class: 'muted' }, 'まだ申請はありません'));
+    render(top, form, list);
+  }
+
   async function pageLeave() {
     setTitle('休み申請');
+    if (ME.remote) return pageLeaveRemote();
     render(spinner());
     let info, mine, sent = [];
     try { info = await pre('leave', 'leave.info'); mine = (await pre('mine', 'request.mine')).filter(function (q) { return q.type === '休み'; }); } catch (e) { return render(errorCard(e.message)); }
@@ -630,10 +707,12 @@
       if (!kindText) throw new Error('この種類は1日単位です');
       if (isToday()) {
         confirmSend([['休む日', '今日（' + slash(ME.today) + '）'], ['範囲', range.value() === '1日' ? '1日' : range.value() + '半休'], ['種類', kindText], ['理由', why]], async function () {
-          await api('contact.submit', { type: '休み', range: range.value(), reason: '体調不良', kind: kind.value() });
+          const rr = await api('contact.submit', { type: '休み', range: range.value(), reason: '体調不良', kind: kind.value() });
           forget('contacts', function () { return true; });
+          if (rr && rr.makeup) PRE.makeup = rr.makeup;
           await say('今日の休みを送りました');
-          render(card(stateLine('go', '✓', '今日の休みを送りました'), el('p', {}, kindText + '・体調不良'), note('ok', '承認なしで決まりました。お大事にしてください。'),
+          render(card(stateLine('go', '✓', '今日の休みを送りました'), el('p', {}, (ME.remote ? '休み（' + (range.value() === '1日' ? '1日' : range.value() + '半休') + '）' : kindText) + '・体調不良'), note('ok', '承認なしで決まりました。お大事にしてください。'),
+            rr && rr.makeup ? note('info', 'あとで働く時間：' + rr.makeup.leftText + '（期限 ' + slash(rr.makeup.deadline) + '）') : null,
             el('p', { class: 'muted small' }, '間違えたときは、もう一度「休み申請」を開くと取り消せます。')), closeBtn());
         }, '今日の休みを送りますか？');
         return;
@@ -659,13 +738,6 @@
       return el('div', { class: 'item' }, el('div', { class: 'row between' }, el('span', { class: 't' }, q.fromText + (q.toText ? '〜' + q.toText : '')), statusTag(q.status)), el('div', { class: 'small' }, q.content), c);
     }));
     const list = card(el('h2', {}, '申請の状況'), rows.length ? el('div', { class: 'list' }, rows) : el('p', { class: 'muted' }, 'まだ申請はありません'));
-    if (ME.remote) {
-      const dayMin = Math.max(0, (hm(ME.deptInfo.end) || 17 * 60) - (hm(ME.deptInfo.start) || 9 * 60) - 60);
-      const t = function (m) { const h = Math.floor(m / 60), mm = m % 60; return (h ? h + '時間' : '') + (mm ? mm + '分' : ''); };
-      render(card(el('h2', {}, '休んだ日の時間'), el('p', {}, '休んだ日は、1日 ' + t(dayMin) + '（半日は ' + t(Math.round(dayMin / 2)) + '）が「あとで働く時間」に足されます。'),
-        el('p', { class: 'muted small' }, '次の月の締めまでに、土日や夜などに働いて、「連絡」→「あとで働いた」で送ってください。')), form, list);
-      return;
-    }
     render(furiCard, bal, form, list);
   }
 
