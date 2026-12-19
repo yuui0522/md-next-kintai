@@ -590,11 +590,11 @@
       const today = isToday(), half = range.value() !== '1日';
       const keepK = kind ? kind.value() : '', keepR = reason ? reason.value() : '';
       // 振替休日が足りるあいだは、有給・欠勤より先に振替休日を使う
-      const furiOnly = furiLeft >= (half ? 0.5 : 1);
-      const ks = furiOnly ? [{ value: '振替', label: '振替休日（残り' + furiLeft + '日）' }]
+      const furiOnly = !ME.remote && furiLeft >= (half ? 0.5 : 1);
+      const ks = ME.remote ? [{ value: '欠勤', label: '休み（あとで働く時間に足す）' }] : furiOnly ? [{ value: '振替', label: '振替休日（残り' + furiLeft + '日）' }]
         : [{ value: '有給', label: '有給を使う（残り' + info.available + '日）' }, { value: '欠勤', label: '欠勤（有給を使わない）' }].concat(furiLeft > 0 ? [{ value: '振替', label: '振替休日（残り' + furiLeft + '日）' }] : []);
-      if (!today && !half) ks.push({ value: '慶弔', label: '慶弔休暇' }, { value: 'その他', label: 'その他' });
-      kind = radios('kind', ks, ks.some(function (k) { return k.value === keepK; }) ? keepK : furiOnly ? '振替' : '');
+      if (!today && !half && !ME.remote) ks.push({ value: '慶弔', label: '慶弔休暇' }, { value: 'その他', label: 'その他' });
+      kind = radios('kind', ks, ks.some(function (k) { return k.value === keepK; }) ? keepK : furiOnly ? '振替' : ME.remote ? '欠勤' : '');
       furiNote.classList.toggle('hidden', !furiOnly);
       kind.onChange(function () { other.classList.toggle('hidden', kind.value() !== 'その他'); if (kind.value() === 'その他') other.focus(); });
       other.classList.toggle('hidden', kind.value() !== 'その他');
