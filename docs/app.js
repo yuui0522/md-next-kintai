@@ -176,7 +176,7 @@
         PRE.early = true; showPage(page, params); delete PRE.early; early = true;
       }
       // 出勤のときは、LINEの準備と同時に位置を取りはじめる（待ち時間を短くする）
-      if (page === 'clockin' && !GPS && !(cache && cache.me && cache.me.remote)) GPS = { at: Date.now(), p: locate().then(function (p) { return { pos: p }; }, function (e) { return { err: e || {} }; }) };
+      if (page === 'clockin' && !GPS && !(cache && cache.me && (cache.me.remote || cache.me.noGpsToday))) GPS = { at: Date.now(), p: locate().then(function (p) { return { pos: p }; }, function (e) { return { err: e || {} }; }) };
       if (MOCK) idToken = 'mock';
       else {
         await liff.init({ liffId: CFG.LIFF_ID });
@@ -231,12 +231,12 @@
       return GPS.p;
     }
     function check() {
-      if (!ME.remote) freshGps();
+      if (!(ME.remote || ME.noGpsToday)) freshGps();
       const t = PRE.today; delete PRE.today;
       if (t && t.in) return render(card(stateLine('go', '✓', 'すでに出勤しています'), el('div', { class: 'big' }, t.in)), closeBtn(), undoBlock(t.in));
       const go = btn('出勤する', 'go', function () { busy(go, submit); });
       render(card(el('div', { class: 'center' }, el('div', { style: 'font-size:20px;font-weight:800' }, '出勤しますか？'), el('div', { class: 'muted' }, '今の時刻'), el('div', { class: 'big' }, (t && t.now) || jstNow().hm))),
-        go, btn('やめる', 'grey', closeWin), el('p', { class: 'muted small' }, ME.remote ? '在宅なので、位置の確認はありません。' : '「出勤する」を押したときに、会社にいるか確認します。'));
+        go, btn('やめる', 'grey', closeWin), el('p', { class: 'muted small' }, ME.remote || ME.noGpsToday ? '在宅なので、位置の確認はありません。' : '「出勤する」を押したときに、会社にいるか確認します。'));
     }
     function outside() {
       render(card(stateLine('warn', '✕', 'まだ打刻できません'), mapPic(false), el('p', {}, '会社に着いてから押してください。')),
@@ -248,7 +248,7 @@
         btn('もう一度ためす', 'grey', function () { GPS = null; check(); }), requestBlock());
     }
     async function submit() {
-      if (ME.remote) pos = {};
+      if (ME.remote || ME.noGpsToday) pos = {};
       else {
         const g = await freshGps();
         if (g.err) { GPS = null; return failed(g.err.code === 1); }
@@ -744,22 +744,36 @@
   /* ---------- その他の申請（打刻・休日出勤・残業） ---------- */
   async function pageRequest(params) {
     setTitle('その他の申請（打刻忘れ・休日出勤など）');
-    const TABS = ['打刻の申請', '休日出勤'].concat(ME.deptInfo.ot ? ['残業申請'] : []);
+    const TABS = ['打刻の申請', '休日出勤'].concat(ME.deptInfo.ot ? ['残業申請'] : []).concat(ME.remote ? [] : ['在宅勤務']);
     let current = TABS.indexOf(params.get('t')) >= 0 ? params.get('t') : TABS[0];
     let mine = [];
     try { mine = await pre('mine', 'request.mine'); } catch (e) { /* 一覧なしで続ける */ }
     function draw() {
-      const type = current === '打刻の申請' ? '打刻' : current === '休日出勤' ? '休日出勤' : '残業';
+      const type = current === '打刻の申請' ? '打刻' : current === '休日出勤' ? '休日出勤' : current === '在宅勤務' ? '在宅勤務' : '残業';
       const list = mine.filter(function (q) { return q.type === type; });
-      render(tabs(TABS, current, function (t) { current = t; draw(); }), type === '打刻' ? formPunch() : type === '休日出勤' ? formHoliday() : formOt(),
+      render(tabs(TABS, current, function (t) { current = t; draw(); }), type === '打刻' ? formPunch() : type === '休日出勤' ? formHoliday() : type === '在宅勤務' ? formWfh() : formOt(),
         card(el('h2', {}, '申請の状況'), list.length ? el('div', { class: 'list' }, list.map(function (q) {
           const c = q.status === '承認待ち' ? btn('取り消す', 'grey small', function (ev) { busy(ev.currentTarget, async function () { await api('request.cancel', { id: q.id }); forget('mine', function (x) { return x.id === q.id; }); toast('取り消しました'); mine = await api('request.mine'); draw(); }); }) : null;
-          return el('div', { class: 'item' }, el('div', { class: 'row between' }, el('span', { class: 't' }, q.fromText), statusTag(q.status)), el('div', { class: 'small' }, type === '打刻' ? q.content + ' ' + q.time : q.content.replace('-', '〜')), c);
+          return el('div', { class: 'item' }, el('div', { class: 'row between' }, el('span', { class: 't' }, q.fromText), statusTag(q.status)), el('div', { class: 'small' }, type === '打刻' ? q.content + ' ' + q.time : type === '在宅勤務' ? '在宅勤務' : q.content.replace('-', '〜')), c);
         })) : el('p', { class: 'muted' }, 'まだ申請はありません')));
     }
     function sent(r) {
       say('申請しました');
       render(card(stateLine('go', '✓', '申請しました'), el('p', {}, r.summary), el('p', { class: 'muted small' }, '承認者：' + r.approver + '。結果はLINEでお知らせします。')), closeBtn());
+    }
+    function formWfh() {
+      const ahead = new Date(Date.parse(ME.today) + 60 * 86400000).toISOString().slice(0, 10);
+      const date = input('date', { min: ME.today, max: ahead, value: '' });
+      const reason = input('text', { placeholder: '例：子どもの用事、荷物の受け取り（なくてもOK）' });
+      const b = btn('確認へ進む', 'go', checked(function () {
+        if (!date.value) throw new Error('日にちを選んでください');
+        confirmSend([['申請', '在宅勤務'], ['日にち', slash(date.value)], ['理由', reason.value.trim()]], async function () {
+          sent(await api('request.submit', { type: '在宅勤務', date: date.value, reason: reason.value.trim() }));
+        }, 'この内容で申請しますか？');
+      }));
+      return card(el('div', { class: 'stack' },
+        el('div', { class: 'note info' }, el('b', {}, '家で仕事をしたい日'), el('div', { class: 'small' }, '前もって申請してください。承認された日は、家から「出勤」を押せます（位置情報は使いません）。時間や遅刻のルールはいつもと同じです。')),
+        field('日にち', date), field('理由', reason, 'なくてもOK'), b));
     }
     function formPunch() {
       const date = input('date', { max: ME.today, value: ME.today });
@@ -946,7 +960,7 @@
     if (!list.length) return render(card(stateLine('go', '✓', '承認待ちはありません')), closeBtn());
     render(note('info', '承認待ち ' + list.length + '件'), list.map(function (q) {
       const box = card(el('div', { class: 'row between' }, el('b', {}, q.name + '（' + q.dept + '）'), tag(q.type, 'info')),
-        el('div', {}, q.type === '休み' ? q.content : q.type === '打刻' ? q.content + ' ' + q.time : (q.type === '休日出勤' ? '休日出勤 ' : '残業 ') + q.content.replace('-', '〜')),
+        el('div', {}, q.type === '休み' ? q.content : q.type === '打刻' ? q.content + ' ' + q.time : q.type === '在宅勤務' ? '在宅勤務' : (q.type === '休日出勤' ? '休日出勤 ' : q.type === '残業' ? '残業 ' : q.type + ' ') + q.content.replace('-', '〜')),
         el('div', { class: 'small' }, q.fromText + (q.toText ? '〜' + q.toText : '')),
         q.last ? tag('⚠️ 直前の申請', 'ng') : null, q.reason ? el('div', { class: 'small muted' }, '理由：' + q.reason) : null,
         q.leftText ? el('div', { class: 'small muted' }, q.leftText) : null);
