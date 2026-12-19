@@ -659,6 +659,13 @@
       return el('div', { class: 'item' }, el('div', { class: 'row between' }, el('span', { class: 't' }, q.fromText + (q.toText ? '〜' + q.toText : '')), statusTag(q.status)), el('div', { class: 'small' }, q.content), c);
     }));
     const list = card(el('h2', {}, '申請の状況'), rows.length ? el('div', { class: 'list' }, rows) : el('p', { class: 'muted' }, 'まだ申請はありません'));
+    if (ME.remote) {
+      const dayMin = Math.max(0, (hm(ME.deptInfo.end) || 17 * 60) - (hm(ME.deptInfo.start) || 9 * 60) - 60);
+      const t = function (m) { const h = Math.floor(m / 60), mm = m % 60; return (h ? h + '時間' : '') + (mm ? mm + '分' : ''); };
+      render(card(el('h2', {}, '休んだ日の時間'), el('p', {}, '休んだ日は、1日 ' + t(dayMin) + '（半日は ' + t(Math.round(dayMin / 2)) + '）が「あとで働く時間」に足されます。'),
+        el('p', { class: 'muted small' }, '次の月の締めまでに、土日や夜などに働いて、「連絡」→「あとで働いた」で送ってください。')), form, list);
+      return;
+    }
     render(furiCard, bal, form, list);
   }
 
