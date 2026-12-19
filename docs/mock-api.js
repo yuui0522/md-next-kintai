@@ -17,6 +17,7 @@ function init(query) {
   let makeup = { left: 90, leftText: '1時間30分', deadline: '2027-01-20', credit: 0, creditText: '0分', short: 0 };
   const leave = { available: 13.5, pending: 1, grants: [{ date: '2025-10-01', days: 12, expiry: '2027-09-30', remaining: 3, daysLeft: 300 }, { date: '2026-10-01', days: 14, expiry: '2028-09-30', remaining: 10.5, daysLeft: 666 }], five: { from: '2026-10-01', to: '2027-09-30', taken: 3, need: 2 }, furi: { available: 1, pending: 0, items: [{ date: '2026-11-29', days: 1, remaining: 1, expiry: '2027-01-29', daysLeft: 56 }] } };
   let contacts = [{ id: 'C1', date: '2026-12-15', dateText: '12/15（火）', type: '外回り', text: '〇〇様・現地案内・吹田市・13:00戻り', canCancel: true }];
+  if (params.get('brk') === 'open') contacts.unshift({ id: 'C8', date: '2026-12-04', dateText: '12/4（金）', type: '中抜け', text: '9:52〜（中抜け中）・通院', canCancel: true, open: true, start: '9:52' });
   let reqs = [{ id: 'R1', type: '休み', from: '2026-12-24', to: '2026-12-24', fromText: '12/24（木）', toText: '', content: '有給（1日）', time: '', status: '承認待ち' }, { id: 'R2', type: '休み', from: '2026-11-27', to: '2026-11-27', fromText: '11/27（金）', toText: '', content: '有給（午前半休）', time: '', status: '承認' }, { id: 'R3', type: '打刻', from: '2026-12-02', to: '2026-12-02', fromText: '12/2（水）', toText: '', content: '出勤', time: '8:57', status: '承認' }];
   let approvals = [
     { id: 'A1', type: '休み', name: '小林 舞', dept: '管理部', fromText: '12/18（金）', toText: '', content: '有給（1日）', reason: '私用', last: false, leftText: '有給の残り：6日' },
@@ -68,6 +69,7 @@ function init(query) {
       case 'clockout': return wait({ in: '8:55', out: '17:32', otMin: 0 });
       case 'punch.undo': return wait({ which: d.which, was: '9:52' });
       case 'contact.submit': if (d.type === '休み') contacts = contacts.concat([{ id: 'C9', date: '2026-12-04', dateText: '12/4（金）', type: '今日の休み', text: (d.range || '1日') + '・体調不良・' + ({ 有給: '有給', 欠勤: '欠勤', 振替: '振替休日' })[d.kind], canCancel: true }]);
+        if (d.type === '中抜け' && d.open) { contacts = contacts.concat([{ id: 'C8', date: '2026-12-04', dateText: '12/4（金）', type: '中抜け', text: '9:52〜（中抜け中）・' + d.detail, canCancel: true, open: true, start: '9:52' }]); return wait({ afterDeadline: false }); }
         if (d.type === '中抜け' || d.type === 'あとで働いた') {
           const min = (+d.end.split(':')[0] * 60 + +d.end.split(':')[1]) - (+d.start.split(':')[0] * 60 + +d.start.split(':')[1]);
           const left = Math.max(0, makeup.left + (d.type === '中抜け' ? min : -min));
@@ -77,6 +79,7 @@ function init(query) {
         return wait({ afterDeadline: false });
       case 'contact.mine': return wait(contacts);
       case 'makeup.info': return wait(makeup);
+      case 'contact.return': contacts = contacts.filter((c) => c.id !== d.id); makeup = { left: 180, leftText: '3時間0分', deadline: '2027-01-20', credit: 0, creditText: '0分', short: 0 }; return wait({ start: '9:52', end: '11:22', min: 90, makeup: makeup });
       case 'contact.cancel': contacts = contacts.filter((c) => c.id !== d.id); return wait({ ok: true });
       case 'leave.info': return wait(leave);
       case 'request.mine': return wait(reqs);

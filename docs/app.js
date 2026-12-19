@@ -353,13 +353,31 @@
               await api('contact.cancel', { id: c.id });
               forget('contacts', function (y) { return y.id === c.id; });
               toast('取り消しました');
-              fillSent((await api('contact.mine')).filter(function (y) { return y.type !== '今日の休み'; }));
+              const l2 = await api('contact.mine'); fillOpen(l2); fillSent(l2.filter(function (y) { return y.type !== '今日の休み'; }));
             });
           }) : el('p', { class: 'muted small' }, '早退の取り消しは管理者に伝えてください');
           return el('div', { class: 'item' }, el('div', { class: 'row between' }, el('span', { class: 't' }, c.dateText), tag(c.type, 'grey')), el('div', { class: 'small' }, c.text), x);
         }))));
     }
-    pre('contacts', 'contact.mine').then(function (l) { fillSent((l || []).filter(function (c) { return c.type !== '今日の休み'; })); }).catch(function () {});
+    pre('contacts', 'contact.mine').then(function (l) { fillOpen(l); fillSent((l || []).filter(function (c) { return c.type !== '今日の休み'; })); }).catch(function () {});
+    // 中抜け中のときは、いちばん上に「戻りました」を出す
+    const openBox = el('div', {});
+    function fillOpen(list) {
+      openBox.innerHTML = '';
+      const o = (list || []).find(function (c) { return c.open; });
+      if (!o) return;
+      const b = btn('戻りました', 'go', function () {
+        busy(b, async function () {
+          const r = await api('contact.return', { id: o.id });
+          forget('contacts', function () { return true; });
+          if (r.makeup) PRE.makeup = r.makeup;
+          say('戻りました');
+          render(card(stateLine('go', '✓', '戻りました'), el('div', { class: 'big' }, r.start + '〜' + r.end), el('p', {}, '中抜けした時間：' + dur(r.min)),
+            r.makeup && r.makeup.left > 0 ? note('info', 'あと ' + r.makeup.leftText + ' 働く分があります（期限 ' + slash(r.makeup.deadline) + '）。働いたら「あとで働いた」で送ってください。') : null), closeBtn());
+        });
+      });
+      openBox.appendChild(card(stateLine('late', '⏸', '中抜け中です（' + o.start + '〜）'), el('p', { class: 'small' }, o.text), b, el('p', { class: 'muted small' }, '仕事に戻ったら押してください。押した時刻が戻りの時刻になります。')));
+    }
     function deadlineNote() {
       if (!ME.plan.workday) return note('info', '今日はお休みの日です（' + ME.plan.offReason + '）');
       const late = hm(ME.now) > hm(ME.plan.deadline);
@@ -368,7 +386,7 @@
     function draw() {
       const form = ({ '遅刻・遅延': formLate, '外回り': formOutside, '早退します': formEarly, '時間をずらす': formShift, '中抜け': formBreak, 'あとで働いた': formMakeup })[current]();
       const top = current === '中抜け' || current === 'あとで働いた' ? makeupBox : current === '遅刻・遅延' || current === '外回り' ? deadlineNote() : null;
-      render(tabs(TABS, current, function (t) { current = t; draw(); }), top, form, sentBox);
+      render(openBox, tabs(TABS, current, function (t) { current = t; draw(); }), top, form, sentBox);
     }
     function done(text, extra) {
       say('連絡しました');
@@ -425,6 +443,26 @@
     }
     function dur(min) { const h = Math.floor(min / 60), m = min % 60; return (h ? h + '時間' : '') + (m || !h ? m + '分' : ''); }
     function formBreak() {
+      const mode = radios('bmode', [{ value: 'now', label: '今から抜ける' }, { value: 'plan', label: '時間を決めて送る' }], breakMode, true);
+      mode.onChange(function () { breakMode = mode.value(); draw(); });
+      return el('div', {}, card(field('どちら？', mode, breakMode === 'now' ? '戻ったら「戻りました」を押します' : '先の日や、もう戻ったとき')), breakMode === 'now' ? formBreakNow() : formBreakPlan());
+    }
+    let breakMode = 'now';
+    function formBreakNow() {
+      const detail = input('text', { placeholder: '例：通院、役所' });
+      const b = btn('確認へ進む', 'go', checked(function () {
+        if (!detail.value.trim()) throw new Error('理由を書いてください');
+        confirmSend([['連絡', '中抜け（今から）'], ['抜ける時刻', '今（' + jstNow().hm + '）'], ['理由', detail.value.trim()]], async function () {
+          await api('contact.submit', { type: '中抜け', open: true, date: ME.today, detail: detail.value.trim() });
+          say('中抜けします');
+          forget('contacts', function () { return true; });
+          render(card(stateLine('late', '⏸', '中抜けを送りました'), el('p', {}, '戻ったら、もう一度「連絡」を開いて「戻りました」を押してください。')), closeBtn());
+        });
+      }));
+      return card(el('div', { class: 'stack' }, el('div', { class: 'note info' }, el('b', {}, '今から少し抜けるとき'), el('div', { class: 'small' }, '戻ったら「連絡」を開くと「戻りました」ボタンが出ます。抜けた時間は、次の月の締めまでに夜などに働いて取り返してください。')),
+        field('理由', detail), b));
+    }
+    function formBreakPlan() {
       const ahead = new Date(Date.parse(ME.today) + 60 * 86400000).toISOString().slice(0, 10);
       const now = hm(ME.now), st = Math.max(6 * 60, Math.ceil(now / 15) * 15);
       return timeForm('中抜け', {
