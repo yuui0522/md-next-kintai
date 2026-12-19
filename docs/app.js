@@ -70,7 +70,7 @@
     return box;
   }
   function tabs(list, current, onPick) {
-    const box = el('div', { class: 'tabs' + (list.length === 4 ? ' four' : ''), role: 'group' });
+    const box = el('div', { class: 'tabs' + (list.length === 4 ? ' four' : list.length >= 5 ? ' many' : ''), role: 'group' });
     list.forEach(function (t) { box.appendChild(el('button', { type: 'button', 'aria-pressed': String(t === current), onclick: function () { onPick(t); } }, t)); });
     return box;
   }
@@ -148,7 +148,7 @@
   function forget(key, done) { const c = readCache(); if (c && Array.isArray(c[key])) { c[key] = c[key].filter(function (x) { return !done(x); }); saveCache(c); } }
   function jstNow() { const d = new Date(Date.now() + 9 * 3600000); return { day: d.toISOString().slice(0, 10), hm: d.getUTCHours() + ':' + String(d.getUTCMinutes()).padStart(2, '0') }; }
   const FAST = { clockin: 1, clockout: 1, contact: 1, leave: 1, request: 1, help: 1, 'admin-approvals': 1, 'admin-confirm': 1, 'admin-members': 1 };
-  const KEEP = ['leave', 'mine', 'contacts', 'approvals', 'confirm', 'members']; // 覚えておく画面のデータ
+  const KEEP = ['leave', 'mine', 'contacts', 'makeup', 'approvals', 'confirm', 'members']; // 覚えておく画面のデータ
   let GPS = null; // 出勤の位置 { at, p: Promise }
 
   function showPage(page, params) {
@@ -192,7 +192,7 @@
         let b;
         try { b = await api('boot', req); } catch (e) { if (!/この操作はありません/.test(e.message)) throw e; b = { me: await api('me') }; }
         ME = b.me;
-        ['today', 'out', 'leave', 'mine', 'contacts', 'record', 'approvals', 'confirm', 'members'].forEach(function (k) { if (b[k] != null) fresh[k] = b[k]; });
+        ['today', 'out', 'leave', 'mine', 'contacts', 'makeup', 'record', 'approvals', 'confirm', 'members'].forEach(function (k) { if (b[k] != null) fresh[k] = b[k]; });
         if (ME && ME.registered) {
           const old = readCache() || {}, c = { me: ME };
           KEEP.forEach(function (k) { c[k] = fresh[k] != null ? fresh[k] : old[k]; });
@@ -336,7 +336,7 @@
   /* ---------- 連絡 ---------- */
   function pageContact(params) {
     setTitle('連絡');
-    const TABS = ['遅刻・遅延', '外回り', '早退します'].concat(ME.remote ? ['時間をずらす'] : []);
+    const TABS = ME.remote ? ['遅刻・遅延', '早退します', '時間をずらす', '中抜け', 'あとで働いた'] : ['遅刻・遅延', '外回り', '早退します'];
     let current = TABS.indexOf(params.get('t')) >= 0 ? params.get('t') : TABS[0];
     let leave = null;
     pre('leave', 'leave.info').then(function (l) { leave = l; }).catch(function () {});
@@ -366,8 +366,9 @@
       return note(late ? 'late' : 'info', late ? '⏰ 連絡の期限（' + ME.plan.deadline + '）を過ぎています。送ることはできます（連絡ありとして記録します）' : '⏰ 連絡は ' + ME.plan.deadline + ' までにお願いします');
     }
     function draw() {
-      const form = ({ '遅刻・遅延': formLate, '外回り': formOutside, '早退します': formEarly, '時間をずらす': formShift })[current]();
-      render(tabs(TABS, current, function (t) { current = t; draw(); }), current === '早退します' || current === '時間をずらす' ? null : deadlineNote(), form, sentBox);
+      const form = ({ '遅刻・遅延': formLate, '外回り': formOutside, '早退します': formEarly, '時間をずらす': formShift, '中抜け': formBreak, 'あとで働いた': formMakeup })[current]();
+      const top = current === '中抜け' || current === 'あとで働いた' ? makeupBox : current === '遅刻・遅延' || current === '外回り' ? deadlineNote() : null;
+      render(tabs(TABS, current, function (t) { current = t; draw(); }), top, form, sentBox);
     }
     function done(text, extra) {
       say('連絡しました');
@@ -389,6 +390,56 @@
         });
       }));
       return card(el('div', { class: 'stack' }, field('日にち', day, '前の日から送れます'), field('理由', reason), field('理由の詳しい内容', detail, 'なくてもOK'), field('到着予定', eta), b));
+    }
+    /** 在宅の人だけ：中抜けした時間と、あとで働いた時間の残り */
+    const makeupBox = el('div', {});
+    function fillMakeup(v) {
+      makeupBox.innerHTML = '';
+      if (!v) return;
+      const head = v.left > 0 ? 'この時間を、あとで働いてください' : '働く分の残りはありません';
+      makeupBox.appendChild(card(el('h2', {}, 'あとで働く時間（中抜けした分）'),
+        el('div', { class: 'big' + (v.left > 0 ? '' : ' muted') }, v.left > 0 ? v.leftText : '0分'),
+        el('p', {}, head),
+        v.left > 0 && v.deadline ? el('p', { class: 'muted small' }, '期限：' + slash(v.deadline) + '（次の月の締めまで）') : null,
+        v.credit > 0 ? el('p', { class: 'muted small' }, '先に働いた分：' + v.creditText + '（次の中抜けから引きます）') : null,
+        v.short > 0 ? note('late', '期限までに働けなかった時間があります。和田さんに伝えてください') : null));
+    }
+    if (ME.remote) pre('makeup', 'makeup.info').then(fillMakeup).catch(function () {});
+    function timeForm(kind, opt) {
+      const day = input('date', opt.date);
+      const s = select(times(opt.from, opt.to - 15, 15), opt.s);
+      const e = select(times(opt.from + 15, opt.to, 15), opt.e);
+      const detail = input('text', { placeholder: opt.ph });
+      const b = btn('確認へ進む', 'go', checked(function () {
+        if (!day.value) throw new Error('日にちを選んでください');
+        if (hm(e.value) <= hm(s.value)) throw new Error('終わりの時刻は、始まりより後にしてください');
+        if (opt.needReason && !detail.value.trim()) throw new Error('理由を書いてください');
+        confirmSend([['連絡', kind], ['日にち', slash(day.value)], ['時間', s.value + ' 〜 ' + e.value + '（' + dur(hm(e.value) - hm(s.value)) + '）'], [opt.detailLabel, detail.value.trim()]], async function () {
+          const r = await api('contact.submit', { type: kind, date: day.value, start: s.value, end: e.value, detail: detail.value.trim() });
+          if (r.makeup) PRE.makeup = r.makeup;
+          done(slash(day.value).slice(5) + ' ' + kind + '・' + s.value + '〜' + e.value,
+            r.makeup ? note(r.makeup.left > 0 ? 'info' : 'ok', r.makeup.left > 0 ? 'あと ' + r.makeup.leftText + ' 働く分が残っています（期限 ' + slash(r.makeup.deadline) + '）' : '働く分の残りはありません。おつかれさまでした！') : null);
+        });
+      }));
+      return card(el('div', { class: 'stack' }, opt.info, field('日にち', day, opt.dayHint), el('div', { class: 'row' }, field('始まり', s), el('span', {}, '〜'), field('終わり', e)), field(opt.detailLabel, detail, opt.needReason ? '' : 'なくてもOK'), b));
+    }
+    function dur(min) { const h = Math.floor(min / 60), m = min % 60; return (h ? h + '時間' : '') + (m || !h ? m + '分' : ''); }
+    function formBreak() {
+      const ahead = new Date(Date.parse(ME.today) + 60 * 86400000).toISOString().slice(0, 10);
+      const now = hm(ME.now), st = Math.max(6 * 60, Math.ceil(now / 15) * 15);
+      return timeForm('中抜け', {
+        date: { min: ME.today, max: ahead, value: ME.today }, dayHint: '先の日も選べます', from: 6 * 60, to: 23 * 60 + 45,
+        s: times(st, st, 15)[0], e: times(st + 60, st + 60, 15)[0], ph: '例：通院、役所', needReason: true, detailLabel: '理由',
+        info: el('div', { class: 'note info' }, el('b', {}, '仕事を少し抜けるとき'), el('div', { class: 'small' }, '抜けた時間は、次の月の締めまでに、夜などに働いて取り返してください。働いたら「あとで働いた」で送ってください。')),
+      });
+    }
+    function formMakeup() {
+      const back = new Date(Date.parse(ME.today) - 7 * 86400000).toISOString().slice(0, 10);
+      return timeForm('あとで働いた', {
+        date: { min: back, max: ME.today, value: ME.today }, dayHint: '7日前の分まで送れます', from: 0, to: 24 * 60,
+        s: '19:00', e: '20:00', ph: '例：資料の作成（なくてもOK）', needReason: false, detailLabel: '内容',
+        info: el('div', { class: 'note info' }, el('b', {}, '中抜けした分を働いたとき'), el('div', { class: 'small' }, '働き終わってから送ってください。中抜けした時間から、古い分から引いていきます。')),
+      });
     }
     /** 在宅の人だけ：その日の働く時間をずらす（遅刻にならない） */
     function formShift() {
