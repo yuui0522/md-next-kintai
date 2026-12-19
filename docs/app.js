@@ -336,8 +336,8 @@
   /* ---------- 連絡 ---------- */
   function pageContact(params) {
     setTitle('連絡');
-    const TABS = ME.remote ? ['遅刻・遅延', '早退します', '時間をずらす', '外出・中抜け', 'あとで働いた'] : ['遅刻・遅延', '外回り', '早退します'];
-    let current = params.get('t') === '中抜け' && ME.remote ? '外出・中抜け' : TABS.indexOf(params.get('t')) >= 0 ? params.get('t') : TABS[0];
+    const TABS = ME.remote ? ['遅刻・遅延', '早退します', '時間をずらす', '外出・中抜け', 'あとで働いた'] : ['遅刻・遅延', '外回り', '早退します', '中抜け'];
+    let current = params.get('t') === '中抜け' && ME.remote ? '外出・中抜け' : params.get('t') === '外出・中抜け' && !ME.remote ? '中抜け' : TABS.indexOf(params.get('t')) >= 0 ? params.get('t') : TABS[0];
     let leave = null;
     pre('leave', 'leave.info').then(function (l) { leave = l; }).catch(function () {});
     // 送った連絡（間違えたときに取り消せる）。入力中の内容は消さずに、この欄だけ入れ替える
@@ -385,7 +385,7 @@
     }
     function draw() {
       const form = ({ '遅刻・遅延': formLate, '外回り': formOutside, '早退します': formEarly, '時間をずらす': formShift, '外出・中抜け': formBreak, '中抜け': formBreak, 'あとで働いた': formMakeup })[current]();
-      const top = current === '外出・中抜け' || current === 'あとで働いた' ? makeupBox : current === '遅刻・遅延' || current === '外回り' ? deadlineNote() : null;
+      const top = (current === '外出・中抜け' || current === 'あとで働いた') && ME.remote ? makeupBox : current === '遅刻・遅延' || current === '外回り' ? deadlineNote() : null;
       render(openBox, tabs(TABS, current, function (t) { current = t; draw(); }), top, form, sentBox);
     }
     function done(text, extra) {
@@ -432,10 +432,10 @@
         if (!day.value) throw new Error('日にちを選んでください');
         if (hm(e.value) <= hm(s.value)) throw new Error('終わりの時刻は、始まりより後にしてください');
         if (opt.needReason && !detail.value.trim()) throw new Error('理由を書いてください');
-        confirmSend([['連絡', kind === '中抜け' ? '外出・中抜け' : kind], ['日にち', slash(day.value)], ['時間', s.value + ' 〜 ' + e.value + '（' + dur(hm(e.value) - hm(s.value)) + '）'], [opt.detailLabel, detail.value.trim()]], async function () {
+        confirmSend([['連絡', kind === '中抜け' && ME.remote ? '外出・中抜け' : kind], ['日にち', slash(day.value)], ['時間', s.value + ' 〜 ' + e.value + '（' + dur(hm(e.value) - hm(s.value)) + '）'], [opt.detailLabel, detail.value.trim()]], async function () {
           const r = await api('contact.submit', { type: kind, date: day.value, start: s.value, end: e.value, detail: detail.value.trim() });
           if (r.makeup) PRE.makeup = r.makeup;
-          done(slash(day.value).slice(5) + ' ' + (kind === '中抜け' ? '外出・中抜け' : kind) + '・' + s.value + '〜' + e.value,
+          done(slash(day.value).slice(5) + ' ' + (kind === '中抜け' && ME.remote ? '外出・中抜け' : kind) + '・' + s.value + '〜' + e.value,
             r.makeup ? note(r.makeup.left > 0 ? 'info' : 'ok', r.makeup.left > 0 ? 'あと ' + r.makeup.leftText + ' 働く分が残っています（期限 ' + slash(r.makeup.deadline) + '）' : '働く分の残りはありません。おつかれさまでした！') : null);
         });
       }));
@@ -443,23 +443,23 @@
     }
     function dur(min) { const h = Math.floor(min / 60), m = min % 60; return (h ? h + '時間' : '') + (m || !h ? m + '分' : ''); }
     function formBreak() {
-      const mode = radios('bmode', [{ value: 'now', label: '今から抜ける' }, { value: 'plan', label: '時間を決めて送る（朝からも）' }], breakMode, true);
+      const mode = radios('bmode', [{ value: 'now', label: '今から抜ける' }, { value: 'plan', label: ME.remote ? '時間を決めて送る（朝からも）' : '時間を決めて送る' }], breakMode, true);
       mode.onChange(function () { breakMode = mode.value(); draw(); });
-      return el('div', {}, card(field('どちら？', mode, breakMode === 'now' ? '戻ったら「戻りました」を押します' : '9:00〜11:00の外出や、先の日の予定など')), breakMode === 'now' ? formBreakNow() : formBreakPlan());
+      return el('div', {}, card(field('どちら？', mode, breakMode === 'now' ? '戻ったら「戻りました」を押します' : ME.remote ? '9:00〜11:00の外出や、先の日の予定など' : '病院の予約など、先の日の予定')), breakMode === 'now' ? formBreakNow() : formBreakPlan());
     }
     let breakMode = 'now';
     function formBreakNow() {
       const detail = input('text', { placeholder: '例：通院、役所' });
       const b = btn('確認へ進む', 'go', checked(function () {
         if (!detail.value.trim()) throw new Error('理由を書いてください');
-        confirmSend([['連絡', '外出・中抜け（今から）'], ['抜ける時刻', '今（' + jstNow().hm + '）'], ['理由', detail.value.trim()]], async function () {
+        confirmSend([['連絡', (ME.remote ? '外出・中抜け' : '中抜け') + '（今から）'], ['抜ける時刻', '今（' + jstNow().hm + '）'], ['理由', detail.value.trim()]], async function () {
           await api('contact.submit', { type: '中抜け', open: true, date: ME.today, detail: detail.value.trim() });
           say('中抜けします');
           forget('contacts', function () { return true; });
-          render(card(stateLine('late', '⏸', '外出・中抜けを送りました'), el('p', {}, '戻ったら、もう一度「連絡」を開いて「戻りました」を押してください。')), closeBtn());
+          render(card(stateLine('late', '⏸', (ME.remote ? '外出・中抜け' : '中抜け') + 'を送りました'), el('p', {}, '戻ったら、もう一度「連絡」を開いて「戻りました」を押してください。')), closeBtn());
         });
       }));
-      return card(el('div', { class: 'stack' }, el('div', { class: 'note info' }, el('b', {}, '今から少し抜けるとき'), el('div', { class: 'small' }, '戻ったら「連絡」を開くと「戻りました」ボタンが出ます。抜けた時間は、次の月の締めまでに夜などに働いて取り返してください。')),
+      return card(el('div', { class: 'stack' }, el('div', { class: 'note info' }, el('b', {}, '今から少し抜けるとき'), el('div', { class: 'small' }, '戻ったら「連絡」を開くと「戻りました」ボタンが出ます。' + (ME.remote ? '抜けた時間は、次の月の締めまでに夜などに働いて取り返してください。' : '抜けた時間は記録されます。'))),
         field('理由', detail), b));
     }
     function formBreakPlan() {
@@ -468,7 +468,8 @@
       return timeForm('中抜け', {
         date: { min: ME.today, max: ahead, value: ME.today }, dayHint: '先の日も選べます', from: 6 * 60, to: 23 * 60 + 45,
         s: times(st, st, 15)[0], e: times(st + 60, st + 60, 15)[0], ph: '例：通院、役所', needReason: true, detailLabel: '理由',
-        info: el('div', { class: 'note info' }, el('b', {}, '外出・中抜けの予定を送るとき'), el('div', { class: 'small' }, '朝からの外出（例：9:00〜11:00）も、途中で抜けるときもこれで送ってください。抜けた時間は、次の月の締めまでに夜などに働いて取り返してください。始業にかかっても遅刻にはなりません。')),
+        info: ME.remote ? el('div', { class: 'note info' }, el('b', {}, '外出・中抜けの予定を送るとき'), el('div', { class: 'small' }, '朝からの外出（例：9:00〜11:00）も、途中で抜けるときもこれで送ってください。抜けた時間は、次の月の締めまでに夜などに働いて取り返してください。始業にかかっても遅刻にはなりません。'))
+          : el('div', { class: 'note info' }, el('b', {}, '中抜けの予定を送るとき'), el('div', { class: 'small' }, '病院の予約など、前から決まっている中抜けを送ってください。抜けた時間は記録されます。')),
       });
     }
     function formMakeup() {
